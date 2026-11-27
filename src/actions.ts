@@ -13,7 +13,7 @@ export interface ServiceAction {
   name: string;
   icon?: string;
   section: string;
-  service: "script.turn_on" | "scene.turn_on";
+  service: "script.turn_on" | "scene.turn_on" | "button.press";
   target: { entity_id: string };
   /** opens a panel before running (player count for the starting-player roulette) */
   panel?: "starting_player";
@@ -96,8 +96,9 @@ export function resolveActions(cfg: ActionConfig[] | undefined, _states?: Record
       if (a.effect !== "focus" && a.effect !== "zones") throw new Error(`actions[${i}].effect must be focus or zones`);
       return { kind: "visual", name: a.name, ...icon, section: a.section ?? "Vista", effect: a.effect };
     }
-    if (a.service !== "script.turn_on" && a.service !== "scene.turn_on") {
-      throw new Error(`actions[${i}].service must be script.turn_on or scene.turn_on`);
+    // button.press: e.g. a script mirrored from another Home Assistant (MQTT Mirror shares scripts as buttons)
+    if (a.service !== "script.turn_on" && a.service !== "scene.turn_on" && a.service !== "button.press") {
+      throw new Error(`actions[${i}].service must be script.turn_on, scene.turn_on or button.press`);
     }
     const id = a.target?.entity_id;
     const domain = a.service.split(".")[0];

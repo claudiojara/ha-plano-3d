@@ -1063,7 +1063,7 @@ actions:                               # sin actions no hay acciones
   - name: Amigos
     section: Modos                     # opcional; por defecto «Acciones»
     icon: mdi:account-group
-    service: scene.turn_on             # script.turn_on o scene.turn_on
+    service: scene.turn_on             # script.turn_on, scene.turn_on o button.press
     target:
       entity_id: scene.modo_amigos
     data:                              # opcional; se agrega a la llamada

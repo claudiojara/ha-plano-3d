@@ -74,6 +74,8 @@ describe("resolveActions", () => {
   });
   it("rejects unsupported services, missing names and unknown visual effects", () => {
     expect(() => resolveActions([{ name: "x", service: "homeassistant.restart" }], STATES)).toThrow(/service/);
+    expect(() => resolveActions([{ name: "x", service: "button.press", target: { entity_id: "script.x" } }])).toThrow(/button\.\* entity/);
+    expect(() => resolveActions([{ name: "x", service: "button.press", target: { entity_id: "button.x" }, mode: true }])).toThrow(/mode is only for script.turn_on/);
     expect(() => resolveActions([{ service: "script.turn_on", target: { entity_id: "script.a" } } as any], STATES)).toThrow(/name/);
     expect(() => resolveActions([{ name: "x", effect: "disco" as any }], STATES)).toThrow(/effect/);
     expect(() => resolveActions([{ name: "x", effect: "tour" as any }], STATES)).toThrow(/effect/);
@@ -203,5 +205,12 @@ describe("groupActions", () => {
   it("marks the running Halloween mode", () => {
     const a = resolveActions(configured());
     expect(a.filter((x) => actionRunning(x, STATES)).map((x) => x.name)).toEqual(["Halloween Suave"]);
+  });
+});
+
+describe("button.press actions", () => {
+  it("accepts a button (e.g. a script mirrored from another Home Assistant) as a plain action", () => {
+    const [a] = resolveActions([{ name: "Apagar", section: "Modos", service: "button.press", target: { entity_id: "button.other_home_off" } }]);
+    expect(a).toEqual({ kind: "service", name: "Apagar", section: "Modos", service: "button.press", target: { entity_id: "button.other_home_off" } });
   });
 });

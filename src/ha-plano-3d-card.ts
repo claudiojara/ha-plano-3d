@@ -75,7 +75,7 @@ import { buildDayFile, dayDuration, dayFileName, dayTimeAt, replayFromFile, type
 import { canRecord, DayRecorder, downloadBlob, opaqueColor, overlayText } from "./day-video";
 import { parseTracks, PLAY_TICK_MS, PLAY_TICK_REDUCED_MS, playNext, REPLAY_HOURS, REPLAY_STEP_MS, replayRequests, ReplayStates, snapTime, sunAt, trackRows } from "./replay";
 
-const VERSION = "0.3.0";
+const VERSION = "0.3.1";
 /** every text key (to check a computed key such as `weather.<state>` exists) */
 const TEXT_KEYS = DICTIONARIES.es;
 /** how long «Deshacer» stays up after a scene or a change from a panel (paused while pointed at or focused) */
@@ -7286,7 +7286,7 @@ if (!customElements.get("ha-plano-3d-card")) {
     preview: true,
     documentationURL: "https://github.com/claudiojara/ha-plano-3d",
   });
-  console.info(`%c HA-SALON-3D-CARD %c ${VERSION} `, "background:#ffb53d;color:#111;font-weight:700", "background:#222;color:#fff");
+  console.info(`%c PLANO-3D %c ${VERSION} `, "background:#ffb53d;color:#111;font-weight:700", "background:#222;color:#fff");
 }
 
 /** The nearest ancestor with this tag, crossing shadow roots (hui-card-options wraps the card from outside). */
