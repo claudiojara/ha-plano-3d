@@ -1,0 +1,63 @@
+# Plano 3D · «Apagar en 15 / 30 / 60 min» (la tarjeta con `timer_script: script.plano_3d_temporizador`)
+#
+# Cómo crearlo: copia el bloque completo en scripts.yaml y recarga los scripts; o en Ajustes › Automatizaciones
+# y escenas › Scripts › Crear script › ⋮ › Editar en YAML, pega lo que va desde `alias:` (sin la primera línea y
+# sin los dos espacios de sangría) y guárdalo con el id plano_3d_temporizador. Con otro id, escribe ese en
+# `timer_script:`.
+#
+# Contrato con la tarjeta:
+#   programar: script.turn_on con entity_id: script.plano_3d_temporizador
+#              y variables: { entity_id: light.x, minutes: 15 }   (15, 30 o 60)
+#   cancelar:  la misma llamada con minutes: 0
+# Cada ejecución avisa primero (evento plano_3d_timer_cancel con su entity_id) para que termine cualquier
+# temporizador anterior de esa misma entidad: programar otra vez reemplaza el tiempo, y minutes: 0 solo cancela.
+# Si la entidad se apaga antes por otro lado, la espera termina y no hace nada más.
+plano_3d_temporizador:
+  alias: Plano 3D · apagar en N minutos
+  description: Apaga una entidad después de unos minutos (temporizador de la tarjeta Plano 3D). minutes 0 cancela.
+  icon: mdi:timer-outline
+  mode: parallel
+  max: 20
+  fields:
+    entity_id:
+      name: Entidad
+      description: Lo que se apaga (una luz, la TV, un enchufe…)
+      required: true
+      selector:
+        entity: {}
+    minutes:
+      name: Minutos
+      description: En cuántos minutos se apaga; 0 cancela el temporizador de esa entidad
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+  sequence:
+    # 1. termina la espera de cualquier ejecución anterior para esta misma entidad
+    - event: plano_3d_timer_cancel
+      event_data:
+        entity_id: "{{ entity_id }}"
+    # 2. minutes: 0 solo cancelaba
+    - condition: template
+      value_template: "{{ (minutes | int(0)) > 0 }}"
+    # 3. espera los minutos, o una cancelación para esta entidad, o que se apague por otro lado
+    - wait_for_trigger:
+        - trigger: event
+          event_type: plano_3d_timer_cancel
+          event_data:
+            entity_id: "{{ entity_id }}"
+        - trigger: template
+          value_template: "{{ states(entity_id) in ['off', 'standby', 'unavailable'] }}"
+      timeout:
+        minutes: "{{ minutes | int(0) }}"
+      continue_on_timeout: true
+    # 4. solo si se cumplió el tiempo (nada lo interrumpió): apagar
+    - if:
+        - condition: template
+          value_template: "{{ wait.trigger is none }}"
+      then:
+        - action: homeassistant.turn_off
+          target:
+            entity_id: "{{ entity_id }}"

@@ -1,0 +1,8 @@
+node_modules/
+harness-dist/
+video-dist/
+shots/
+*.log
+.DS_Store
+demo-dist/
+.impeccable/review/

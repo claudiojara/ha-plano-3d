@@ -1,0 +1,261 @@
+/**
+ * Residents (`residents:`): the household's pets living in the 3D room and reacting to the real states.
+ * They sit in front of the TV while it is on, sleep curled up when every light is off, go to the
+ * occupied presence zone, and otherwise rest at home (where the Modo vivo pets sit). They only move when
+ * what they react to changes (a short walk), then stay still: no idle animation, nothing redrawn at rest.
+ *
+ * Pure parts: the config, what a resident does for a set of states, where that is on the floor (clear of
+ * furniture) and the walk there. The looks are the Modo vivo pets' (live-events.ts), tinted by `color`.
+ */
+import type { RoomSpec } from "./room";
+import { PET_MODELS, type LiveConfig, type PetModel } from "./live-mode";
+import { zoneHighlighted, type PresenceSensor, type Zone } from "./presence";
+import type { HassEntity, Rgb } from "./types";
+
+export interface Resident {
+  id: string;
+  model: PetModel;
+  name?: string;
+  /** main fur colour (the model's own when omitted) */
+  color?: Rgb;
+}
+
+export const MAX_RESIDENTS = 4;
+
+const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** "#c8904a", "c8904a" or [200, 144, 74] -> rgb; undefined when invalid. */
+export function parseColor(v: unknown): Rgb | undefined {
+  if (Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && n >= 0 && n <= 255)) return [Math.round(v[0]), Math.round(v[1]), Math.round(v[2])];
+  if (typeof v === "string" && /^#?[0-9a-f]{6}$/i.test(v.trim())) {
+    const h = v.trim().replace("#", "");
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  return undefined;
+}
+
+/**
+ * `residents:` from the YAML: omitted or false = none; `true` = the Modo vivo pets (`live.pets`) live in the
+ * room; or a list of `{ name?, model, color?, id? }` (at most 4). Throws on invalid input.
+ */
+export function resolveResidents(v: unknown, live: LiveConfig): Resident[] {
+  if (v === undefined || v === null || v === false) return [];
+  if (v === true) return live.pets.slice(0, MAX_RESIDENTS).map((p) => ({ id: p.id, model: p.model, ...(p.name ? { name: p.name } : {}) }));
+  if (!Array.isArray(v)) throw new Error("`residents` must be true, false or a list of { name, model, color }");
+  if (v.length > MAX_RESIDENTS) throw new Error(`\`residents\` has room for at most ${MAX_RESIDENTS}`);
+  const seen = new Set<string>();
+  return v.map((r, i): Resident => {
+    const at = `residents[${i}]`;
+    if (!obj(r)) throw new Error(`${at} must be { name, model, color }`);
+    if (!PET_MODELS.includes(r.model as PetModel)) throw new Error(`${at}.model must be one of ${PET_MODELS.join(", ")}`);
+    if (r.name !== undefined && (typeof r.name !== "string" || !r.name.trim())) throw new Error(`${at}.name must be a text`);
+    let color: Rgb | undefined;
+    if (r.color !== undefined) {
+      color = parseColor(r.color);
+      if (!color) throw new Error(`${at}.color must be a colour like "#c8904a" or [200, 144, 74]`);
+    }
+    if (r.id !== undefined && (typeof r.id !== "string" || !/^[a-z0-9_]+$/.test(r.id))) throw new Error(`${at}.id must be a lowercase word (a-z, 0-9, _)`);
+    const id = (r.id as string | undefined) ?? `resident_${i + 1}`;
+    if (seen.has(id)) throw new Error(`${at}.id "${id}" is already used`);
+    seen.add(id);
+    return { id, model: r.model as PetModel, ...(r.name !== undefined ? { name: (r.name as string).trim() } : {}), ...(color ? { color } : {}) };
+  });
+}
+
+// ---------- what they do ----------
+
+export type Activity = "tv" | "sleep" | "zone" | "home";
+
+export interface ResidentInput {
+  /** the real TV is on/playing (or the 3D TV shows something) and the room has a TV */
+  tvOn: boolean;
+  /** the card's light entities (their states decide "every light is off") */
+  lights: readonly string[];
+  presence: readonly PresenceSensor[];
+  states: Record<string, HassEntity>;
+}
+
+export interface Goal {
+  activity: Activity;
+  /** the occupied zone (activity "zone") */
+  zone?: Zone;
+}
+
+const area = (z: Zone) => (z.area[1] - z.area[0]) * (z.area[3] - z.area[2]);
+
+/**
+ * Every light is off: at least one light reports a state and none is on (unavailable ones are not counted;
+ * a card with no lights, or only unavailable ones, is never "dark").
+ */
+export function allLightsOff(lights: readonly string[], states: Record<string, HassEntity>): boolean {
+  const known = lights.map((id) => states[id]?.state).filter((s) => s === "on" || s === "off");
+  return known.length > 0 && known.every((s) => s === "off");
+}
+
+/**
+ * What the residents do now, in this order: the TV is on -> watch it (a film in the dark too); every light
+ * off -> sleep; someone in a presence zone -> go there (the smallest occupied zone; while `prev` is still
+ * occupied they stay in it); otherwise rest at home.
+ */
+export function residentGoal(input: ResidentInput, prev?: string): Goal {
+  if (input.tvOn) return { activity: "tv" };
+  if (allLightsOff(input.lights, input.states)) return { activity: "sleep" };
+  const on = input.presence.flatMap((s) => s.zones).filter((z) => zoneHighlighted(input.states[z.entity]?.state));
+  if (on.length) {
+    const keep = prev ? on.find((z) => z.entity === prev) : undefined;
+    const zone = keep ?? [...on].sort((a, b) => area(a) - area(b))[0];
+    return { activity: "zone", zone };
+  }
+  return { activity: "home" };
+}
+
+// ---------- where on the floor ----------
+
+export type XY = [number, number];
+
+/** How a resident rests at its spot. */
+export type Pose = "sit" | "sleep";
+
+export interface Spot {
+  x: number;
+  y: number;
+  /** direction it faces in the room's x/y plane (radians; 0 = +x) */
+  heading: number;
+  pose: Pose;
+}
+
+/** Clearance around a pet (m) and the height under which furniture blocks it. */
+const PET_R = 0.16;
+const BLOCK_Z = 0.3;
+const WALL_MARGIN = 0.22;
+
+/** Furniture footprints a pet cannot stand in: boxes reaching the floor (not rugs, not table tops above its head). */
+export function obstacles(room: RoomSpec): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [];
+  for (const f of room.furniture) {
+    if (f.finish === "rug") continue;
+    for (const b of f.boxes) if (b[4] < BLOCK_Z && b[5] > 0.03) out.push([b[0], b[1], b[2], b[3]]);
+  }
+  return out;
+}
+
+const inside = (room: RoomSpec, [x, y]: XY) => x >= WALL_MARGIN && x <= room.size.length - WALL_MARGIN && y >= WALL_MARGIN && y <= room.size.depth - WALL_MARGIN;
+
+/** A point is free: inside the room (off the walls) and clear of every obstacle by the pet's radius. */
+export function isFree(room: RoomSpec, p: XY, obs = obstacles(room), r = PET_R): boolean {
+  if (!inside(room, p)) return false;
+  return !obs.some(([x0, x1, y0, y1]) => p[0] > x0 - r && p[0] < x1 + r && p[1] > y0 - r && p[1] < y1 + r);
+}
+
+/** The free point nearest to `p` (rings of 10 cm, up to 3 m); `p` clamped into the room when none. */
+export function freeSpot(room: RoomSpec, p: XY, obs = obstacles(room)): XY {
+  if (isFree(room, p, obs)) return p;
+  for (let ring = 1; ring <= 30; ring++) {
+    const d = ring * 0.1;
+    const n = 8 + ring * 2;
+    let best: XY | null = null;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const q: XY = [p[0] + Math.cos(a) * d, p[1] + Math.sin(a) * d];
+      if (isFree(room, q, obs)) {
+        best = q;
+        break;
+      }
+    }
+    if (best) return [Math.round(best[0] * 100) / 100, Math.round(best[1] * 100) / 100];
+  }
+  return [Math.min(room.size.length - WALL_MARGIN, Math.max(WALL_MARGIN, p[0])), Math.min(room.size.depth - WALL_MARGIN, Math.max(WALL_MARGIN, p[1]))];
+}
+
+/** Where the residents rest at home: where the Modo vivo pets sit (the end of their path), else the room's centre. */
+export function homePoint(room: RoomSpec): XY {
+  const path = room.petPath;
+  if (path && path.length) return path[path.length - 1];
+  return [room.size.length / 2, room.size.depth / 2];
+}
+
+/** Side offsets so several residents do not overlap (the first one at the spot itself). */
+const OFFSETS: XY[] = [
+  [0, 0],
+  [0.38, 0.05],
+  [-0.38, 0.05],
+  [0, 0.4],
+];
+
+/**
+ * The spot for resident number `index` doing `goal`: the TV -> 1.3 m in front of the screen, facing it;
+ * a zone -> its centre; sleep and home -> the home point. Always nudged to a free floor point.
+ */
+export function spotFor(goal: Goal, room: RoomSpec, index: number): Spot {
+  const obs = obstacles(room);
+  let base: XY;
+  let heading: number | null = null;
+  if (goal.activity === "tv" && room.tv) {
+    const [sx, sy] = room.tv.screen;
+    base = [sx, sy + 1.3];
+    heading = -Math.PI / 2; // towards the screen (the TV faces +y)
+  } else if (goal.activity === "zone" && goal.zone) {
+    const [x0, x1, y0, y1] = goal.zone.area;
+    base = [(x0 + x1) / 2, (y0 + y1) / 2];
+  } else base = homePoint(room);
+  const off = OFFSETS[index % OFFSETS.length];
+  const p = freeSpot(room, [base[0] + off[0], base[1] + off[1]], obs);
+  if (heading === null) {
+    // facing the room's centre (towards the people / the middle), a little turned per resident
+    const c: XY = [room.size.length / 2, room.size.depth / 2];
+    heading = Math.atan2(c[1] - p[1], c[0] - p[0]) + index * 0.5;
+    if (Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.3) heading = Math.PI / 2 + index * 0.5;
+  }
+  return { x: p[0], y: p[1], heading, pose: goal.activity === "sleep" ? "sleep" : "sit" };
+}
+
+// ---------- the walk ----------
+
+/** The segment a→b stays clear of furniture (sampled every 5 cm). */
+export function segmentClear(room: RoomSpec, a: XY, b: XY, obs = obstacles(room)): boolean {
+  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.05));
+  for (let i = 1; i < n; i++) {
+    const k = i / n;
+    // a smaller clearance on the way: a pet brushes past a sofa leg
+    if (!isFree(room, [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], obs, PET_R * 0.6)) return false;
+  }
+  return true;
+}
+
+/**
+ * Waypoints from `a` to `b`: straight when clear, else through one or two free detour points (the shortest
+ * found), else straight anyway (it is a drawing).
+ */
+export function walkPath(room: RoomSpec, a: XY, b: XY): XY[] {
+  const obs = obstacles(room);
+  if (segmentClear(room, a, b, obs)) return [a, b];
+  const len = (p: XY[]) => p.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - p[i][0], q[1] - p[i][1]), 0);
+  const cands: XY[] = [];
+  for (let x = WALL_MARGIN; x <= room.size.length - WALL_MARGIN; x += 0.25)
+    for (let y = WALL_MARGIN; y <= room.size.depth - WALL_MARGIN; y += 0.25) if (isFree(room, [x, y], obs)) cands.push([Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+  let best: XY[] | null = null;
+  for (const c of cands) {
+    if (!segmentClear(room, a, c, obs) || !segmentClear(room, c, b, obs)) continue;
+    const p: XY[] = [a, c, b];
+    if (!best || len(p) < len(best)) best = p;
+  }
+  if (best) return best;
+  // two detour points (a sofa between): from the points reachable from a to those that reach b
+  const near = (p: XY) => (c: XY, d: XY) => Math.hypot(c[0] - p[0], c[1] - p[1]) - Math.hypot(d[0] - p[0], d[1] - p[1]);
+  const fromA = cands.filter((c) => segmentClear(room, a, c, obs)).sort(near(b)).slice(0, 40);
+  const toB = cands.filter((c) => segmentClear(room, c, b, obs)).sort(near(a)).slice(0, 40);
+  for (const c of fromA)
+    for (const d of toB) {
+      if (!segmentClear(room, c, d, obs)) continue;
+      const p: XY[] = [a, c, d, b];
+      if (!best || len(p) < len(best)) best = p;
+    }
+  return best ?? [a, b];
+}
+
+/** Walking speed (m/s) and the time a walk takes (at least 0.8 s, at most 6 s). */
+export const WALK_SPEED = 0.55;
+export function walkMs(path: XY[]): number {
+  const d = path.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - path[i][0], q[1] - path[i][1]), 0);
+  return Math.round(Math.min(6000, Math.max(800, (d / WALK_SPEED) * 1000)));
+}

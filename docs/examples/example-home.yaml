@@ -1,0 +1,622 @@
+# Plano 3D: una sala de estar real, escrita entera (la habitación, luces, sensor de presencia, lecturas, TV, cámara y escenas).
+# Es la configuración de ejemplo completa: la tarjeta no agrega nada por su cuenta, todo está aquí.
+# Posiciones en metros: x hacia el este (0..7), y hacia el sur (0..3.6), z hacia arriba (0..2.4).
+# Algunos números arrastran ruido de coma flotante (0.10500000000000001): son exactamente los que la tarjeta
+# dibujaba antes de que la habitación fuera config, para que el dibujo quede idéntico.
+type: custom:ha-plano-3d-card
+room:
+  size: [7, 3.6, 2.4]
+  # aberturas: from/to a lo largo del muro; norte (y = 0) el de la TV, este (x = 7) la ventana, sur (y = 3,6) la puerta y el sofá
+  walls:
+    north:
+      - from: 0.5
+        to: 1.4
+        type: passage
+      - from: 5.6
+        to: 6.4
+        type: door
+    south:
+      - from: 0.3
+        to: 1.2
+        type: door
+      - from: 1.27
+        to: 1.47
+        bottom: 0.05
+        top: 2
+        type: glass
+      - from: 1.9
+        to: 3.85
+        bottom: 1.05
+        top: 2.25
+        type: window
+    east:
+      - from: 0.8
+        to: 3.3
+        bottom: 0.25
+        top: 2.15
+        type: window
+  # todas las ventanas de la casa son correderas (un sensor de ventana en openings: dibuja la hoja deslizándose)
+  opens:
+    window: slide
+  # muebles: cajas [x0, x1, y0, y1, z0, z1]
+  furniture:
+    # mesita blanca con libros (al norte del librero); encima, la lámpara cubo
+    - name: mesita
+      finish: white
+      shadow: whole
+      boxes:
+        - [0.05, 0.45, 0.1, 0.5, 0.56, 0.6]
+        - [0.05, 0.45, 0.1, 0.5, 0.25, 0.28]
+        - [0.05, 0.45, 0.1, 0.12, 0.25, 0.6]
+        - [0.05, 0.45, 0.48, 0.5, 0.25, 0.6]
+    - name: patas mesita
+      finish: oak
+      boxes:
+        - [0.08, 0.10500000000000001, 0.13, 0.155, 0, 0.25]
+        - [0.08, 0.10500000000000001, 0.45, 0.47500000000000003, 0, 0.25]
+        - [0.4, 0.42500000000000004, 0.13, 0.155, 0, 0.25]
+        - [0.4, 0.42500000000000004, 0.45, 0.47500000000000003, 0, 0.25]
+    - name: libros mesita
+      finish: dark
+      boxes:
+        - [0.08, 0.3, 0.14, 0.2, 0.28, 0.5]
+        - [0.08, 0.31, 0.21, 0.26, 0.28, 0.52]
+        - [0.08, 0.29, 0.27, 0.31, 0.28, 0.48]
+    # librero de juegos: dos columnas × cuatro repisas y un mueble bajo con puerta corredera
+    - name: librero
+      finish: walnut
+      shadow: whole
+      boxes:
+        - [0, 0.42, 0.6, 1.8, 0, 0.08]
+        - [0, 0.42, 0.6, 0.63, 0.08, 2]
+        - [0, 0.42, 1.77, 1.8, 0.08, 2]
+        - [0, 0.42, 1.185, 1.215, 0.08, 1.96]
+        - [0, 0.42, 0.6, 1.8, 1.96, 2]
+        - [0, 0.42, 0.63, 1.77, 0.08, 0.105]
+        - [0, 0.42, 0.63, 1.77, 0.48, 0.505]
+        - [0, 0.42, 0.63, 1.77, 0.86, 0.885]
+        - [0, 0.42, 0.63, 1.77, 1.22, 1.2449999999999999]
+        - [0, 0.42, 0.63, 1.77, 1.58, 1.605]
+        - [0, 0.03, 0.63, 1.77, 0.08, 1.96]
+    - name: puerta corredera
+      finish: light
+      boxes:
+        - [0.4, 0.43, 1.2, 1.77, 0.1, 0.47]
+    # zapatero bajo, con un florero y flores secas encima
+    - name: zapatero
+      finish: light
+      shadow: whole
+      boxes:
+        - [0, 0.3, 1.85, 2.5, 0, 1.05]
+        - [0.3, 0.315, 1.87, 2.48, 0.55, 1]
+        - [0.3, 0.315, 1.87, 2.48, 0.06, 0.52]
+    - name: florero
+      finish: water
+      boxes:
+        - [0.1, 0.18, 2.3, 2.38, 1.05, 1.3]
+    - name: tallos
+      finish: plant
+      boxes:
+        - [0.13, 0.15, 2.32, 2.34, 1.3, 1.75]
+        - [0.12, 0.14, 2.28, 2.3, 1.3, 1.65]
+        - [0.15, 0.17, 2.36, 2.38, 1.3, 1.7]
+    - name: flores
+      finish: bloom
+      boxes:
+        - [0.1, 0.18, 2.29, 2.37, 1.72, 1.8]
+        - [0.09, 0.17, 2.24, 2.32, 1.62, 1.69]
+        - [0.13, 0.21, 2.34, 2.42, 1.67, 1.74]
+    # muro de la TV: mueble, TV, barra de sonido y repisa
+    - name: mueble TV
+      finish: wood
+      shadow: whole
+      boxes:
+        - [2.75, 4.6, 0, 0.45, 0.06, 0.62]
+        - [2.8, 4.55, 0.05, 0.4, 0, 0.06]
+    - name: TV
+      finish: tv
+      boxes:
+        - [2.85, 4.4, 0, 0.05, 0.95, 1.7]
+    - name: barra de sonido
+      finish: dark
+      boxes:
+        - [3, 4.25, 0, 0.1, 0.86, 0.93]
+    - name: repisa
+      finish: white
+      boxes:
+        - [3.1, 4.2, 0, 0.22, 1.82, 1.86]
+    - name: dispensador
+      finish: white
+      shadow: whole
+      boxes:
+        - [5.1, 5.45, 0.05, 0.4, 0, 1]
+    - name: bidón
+      finish: water
+      boxes:
+        - [5.15, 5.4, 0.1, 0.35, 1, 1.32]
+    # mesa de comer y seis sillas
+    - name: mesa
+      finish: dark
+      shadow: whole
+      boxes:
+        - [5.25, 6.15, 1.35, 2.75, 0.68, 0.75]
+        - [5.28, 5.33, 1.38, 1.43, 0, 0.68]
+        - [5.28, 5.33, 2.67, 2.7199999999999998, 0, 0.68]
+        - [6.07, 6.12, 1.38, 1.43, 0, 0.68]
+        - [6.07, 6.12, 2.67, 2.7199999999999998, 0, 0.68]
+    - name: sillas
+      finish: dark
+      shadow: cluster
+      boxes:
+        - [6.25, 6.62, 1.55, 1.95, 0.4, 0.45]
+        - [6.57, 6.62, 1.55, 1.95, 0.45, 0.95]
+        - [6.27, 6.31, 1.57, 1.61, 0, 0.4]
+        - [6.27, 6.31, 1.89, 1.93, 0, 0.4]
+        - [6.5600000000000005, 6.6000000000000005, 1.57, 1.61, 0, 0.4]
+        - [6.5600000000000005, 6.6000000000000005, 1.89, 1.93, 0, 0.4]
+        - [6.25, 6.62, 2.15, 2.55, 0.4, 0.45]
+        - [6.57, 6.62, 2.15, 2.55, 0.45, 0.95]
+        - [6.27, 6.31, 2.17, 2.21, 0, 0.4]
+        - [6.27, 6.31, 2.4899999999999998, 2.53, 0, 0.4]
+        - [6.5600000000000005, 6.6000000000000005, 2.17, 2.21, 0, 0.4]
+        - [6.5600000000000005, 6.6000000000000005, 2.4899999999999998, 2.53, 0, 0.4]
+        - [4.78, 5.15, 1.55, 1.95, 0.4, 0.45]
+        - [4.78, 4.83, 1.55, 1.95, 0.45, 0.95]
+        - [4.8, 4.84, 1.57, 1.61, 0, 0.4]
+        - [4.8, 4.84, 1.89, 1.93, 0, 0.4]
+        - [5.090000000000001, 5.130000000000001, 1.57, 1.61, 0, 0.4]
+        - [5.090000000000001, 5.130000000000001, 1.89, 1.93, 0, 0.4]
+        - [4.78, 5.15, 2.15, 2.55, 0.4, 0.45]
+        - [4.78, 4.83, 2.15, 2.55, 0.45, 0.95]
+        - [4.8, 4.84, 2.17, 2.21, 0, 0.4]
+        - [4.8, 4.84, 2.4899999999999998, 2.53, 0, 0.4]
+        - [5.090000000000001, 5.130000000000001, 2.17, 2.21, 0, 0.4]
+        - [5.090000000000001, 5.130000000000001, 2.4899999999999998, 2.53, 0, 0.4]
+        - [5.5, 5.9, 0.92, 1.27, 0.4, 0.45]
+        - [5.5, 5.9, 0.92, 0.9700000000000001, 0.45, 0.95]
+        - [5.52, 5.56, 0.9400000000000001, 0.9800000000000001, 0, 0.4]
+        - [5.52, 5.56, 1.21, 1.25, 0, 0.4]
+        - [5.840000000000001, 5.880000000000001, 0.9400000000000001, 0.9800000000000001, 0, 0.4]
+        - [5.840000000000001, 5.880000000000001, 1.21, 1.25, 0, 0.4]
+        - [5.5, 5.9, 2.82, 3.08, 0.4, 0.45]
+        - [5.5, 5.9, 3.0300000000000002, 3.08, 0.45, 0.95]
+        - [5.52, 5.56, 2.84, 2.88, 0, 0.4]
+        - [5.52, 5.56, 3.02, 3.06, 0, 0.4]
+        - [5.840000000000001, 5.880000000000001, 2.84, 2.88, 0, 0.4]
+        - [5.840000000000001, 5.880000000000001, 3.02, 3.06, 0, 0.4]
+    # consola de nogal con dos cajones
+    - name: mesa impresora
+      finish: walnut
+      shadow: whole
+      boxes:
+        - [5.25, 5.95, 3.12, 3.55, 0.76, 0.8]
+        - [5.27, 5.305, 3.14, 3.1750000000000003, 0, 0.76]
+        - [5.27, 5.305, 3.5, 3.535, 0, 0.76]
+        - [5.9, 5.9350000000000005, 3.14, 3.1750000000000003, 0, 0.76]
+        - [5.9, 5.9350000000000005, 3.5, 3.535, 0, 0.76]
+        - [5.27, 5.935, 3.14, 3.535, 0.5, 0.52]
+        - [5.27, 5.935, 3.5, 3.535, 0.52, 0.76]
+    - name: cajones
+      finish: oak
+      boxes:
+        - [5.27, 5.47, 3.12, 3.15, 0.6, 0.75]
+        - [5.73, 5.935, 3.12, 3.15, 0.6, 0.75]
+        - [5.27, 5.47, 3.15, 3.5, 0.58, 0.6]
+        - [5.73, 5.935, 3.15, 3.5, 0.58, 0.6]
+    # impresora 3D: «cama impresora», «pórtico impresora» y «cabezal impresora» son las piezas que se mueven al imprimir (ver printer)
+    - name: base impresora
+      finish: white
+      boxes:
+        - [5.42, 5.78, 3.18, 3.52, 0.8, 0.86]
+        - [5.72, 5.8, 3.14, 3.19, 0.82, 0.9]
+        - [5.68, 5.8, 3.4, 3.5, 1.04, 1.16]
+    - name: cama impresora
+      finish: plate
+      boxes:
+        - [5.47, 5.73, 3.21, 3.47, 0.87, 0.885]
+    - name: pórtico impresora
+      finish: alu
+      boxes:
+        - [5.43, 5.47, 3.46, 3.51, 0.86, 1.32]
+        - [5.73, 5.77, 3.46, 3.51, 0.86, 1.32]
+        - [5.43, 5.77, 3.46, 3.51, 1.28, 1.32]
+        - [5.42, 5.8, 3.41, 3.46, 1.07, 1.11]
+    - name: cabezal impresora
+      finish: white
+      boxes:
+        - [5.47, 5.55, 3.36, 3.45, 1.02, 1.15]
+    - name: pantalla impresora
+      finish: tv
+      boxes:
+        - [5.4, 5.47, 3.13, 3.15, 0.84, 0.9]
+    # aire acondicionado split, extremo este del muro sur
+    - name: aire acondicionado
+      finish: white
+      boxes:
+        - [5.98, 6.78, 3.38, 3.6, 2.06, 2.33]
+    - name: rejilla AC
+      finish: dark
+      boxes:
+        - [6, 6.76, 3.375, 3.385, 2.08, 2.11]
+    # sofá contra el muro sur, cojines y alfombra
+    - name: sofá
+      finish: sofa
+      shadow: whole
+      boxes:
+        - [1.95, 3.75, 2.6, 3.5, 0.05, 0.42]
+        - [1.95, 3.75, 3.2, 3.5, 0.42, 0.95]
+        - [1.95, 2.17, 2.6, 3.2, 0.42, 0.65]
+        - [3.53, 3.75, 2.6, 3.2, 0.42, 0.65]
+    - name: cojines
+      finish: rug
+      boxes:
+        - [2.2, 2.85, 2.65, 3.18, 0.42, 0.52]
+        - [2.88, 3.5, 2.65, 3.18, 0.42, 0.52]
+    - name: alfombra
+      finish: rug
+      boxes:
+        - [1.9, 3.9, 1, 2.5, 0, 0.012]
+    # cuadros: tres lienzos, de arriba abajo (las fotos van en photos)
+    - name: cuadros
+      finish: dark
+      boxes:
+        - [1.5, 1.79, 0.004, 0.034, 1.88, 2.28]
+        - [1.5, 1.79, 0.004, 0.034, 1.45, 1.85]
+        - [1.5, 1.79, 0.004, 0.034, 1.02, 1.42]
+  # cámara de inicio, desde el sureste; en coordenadas del mundo (origen en el centro de la sala, y hacia arriba)
+  camera:
+    target: [-0.2, 0.5, 0]
+    wide: [4.8, 4.9, 6.4]
+    tall: [7, 6.8, 3.4]
+    radius: 3.7
+  # botones de «Vistas»
+  views:
+    - id: tv
+      name: TV
+      position: [3.6, 3.9, 2.4]
+      target: [3.6, 0.3, 1]
+    - id: mesa
+      name: Mesa
+      position: [3.2, 0.6, 2.6]
+      target: [5.8, 2.1, 0.8]
+    - id: librero
+      name: Librero
+      position: [3.4, 1.4, 2]
+      target: [0.3, 1.2, 1]
+    - id: sillon
+      name: Sillón
+      position: [2.9, -0.2, 2.3]
+      target: [2.9, 3, 0.6]
+  # la pantalla en el muro norte, con el reflejo, la zona táctil y el marcador ajustados a mano
+  tv:
+    center: [3.625, 0.053, 1.325]
+    width: 1.5
+    height: 0.72
+    spill_wall:
+      at: [3.625, 0.06, 1.3]
+      size: [2.6, 1.7]
+    spill_floor:
+      at: [3.625, 1.1, 0.016]
+      size: [2.6, 2.2]
+    hit:
+      at: [3.625, 0.1, 1.325]
+      size: [1.7, 0.9, 0.2]
+    marker: [3.625, 0.06, 1.78]
+  table: [5.7, 2.05, 0.75]
+  # «Calabaza»: esquina sureste de la mesa de comer
+  pumpkin:
+    at: [5.98, 2.56]
+    radius: 0.12
+  sofa:
+    reader: [2.55, 2.92, 0.52]
+    phone: [3.2, 2.9, 0.52]
+  mug: [5.42, 1.5, 0.75]
+  # mascotas del Modo vivo: del pasillo norte, junto al librero, hasta la alfombra
+  pets:
+    - [0.95, -0.25]
+    - [1.2, 0.62]
+    - [1.75, 1.3]
+    - [2.7, 1.75]
+  # la impresora 3D sobre la consola; la cámara se acerca baja y de lado para que la figura se vea bajo el cabezal
+  printer:
+    bed: [5.6, 3.38, 0.885]
+    beam_height: 1.09
+    light: light.printer_chamber_light
+    view:
+      position: [5.02, 2.95, 0.99]
+      target: [5.62, 3.38, 0.95]
+  # celdas del librero con cajas de juegos (la de arriba, solo pilas)
+  shelf:
+    - box: [0.03, 0.4, 0.63, 1.185, 0.525, 0.86]
+    - box: [0.03, 0.4, 1.215, 1.77, 0.525, 0.86]
+    - box: [0.03, 0.4, 0.63, 1.185, 0.885, 1.22]
+    - box: [0.03, 0.4, 1.215, 1.77, 0.885, 1.22]
+    - box: [0.03, 0.4, 0.63, 1.185, 1.245, 1.58]
+    - box: [0.03, 0.4, 1.215, 1.77, 1.245, 1.58]
+    - box: [0.03, 0.4, 0.63, 1.185, 1.605, 1.96]
+    - box: [0.03, 0.4, 1.215, 1.77, 1.605, 1.96]
+    - box: [0.03, 0.4, 0.63, 1.185, 0.105, 0.48]
+    - box: [0.04, 0.4, 0.66, 1.74, 2, 2.32]
+      stacks_only: true
+  # fotos de los cuadros (de arriba abajo), servidas desde /config/www de HA
+  photos:
+    - "/local/plano-3d/cuadro-1.jpg"
+    - "/local/plano-3d/cuadro-2.jpg"
+    - "/local/plano-3d/cuadro-3.jpg"
+lights:
+  - entity: light.dining_wall
+    position: [5.55, 3.6, 2]
+    kind: sconce
+  - entity: light.floor_lamp
+    position: [6.85, 2.95, 1.6]
+    kind: pedestal
+  - entity: light.dining_ceiling
+    position: [5.7, 2.05, 2.22]
+    kind: ceiling
+  - entity: light.tv_right
+    position: [4.85, 0, 2.1]
+    kind: sconce
+  - entity: light.tv_left
+    position: [2.3, 0, 2.1]
+    kind: sconce
+  - entity: light.armchair_lamp
+    position: [1.65, 3.3, 1.5]
+    kind: ufo
+    power: sensor.armchair_lamp_power
+  # barra WLED detrás de la TV; para verla en vivo desde HTTPS, agrega aquí wled_secure_host: <tu host con TLS>
+  - entity: light.tv_backlight
+    position: [2.6, 0.15, 0.85]
+    kind: bar
+  # lámpara cubo sobre la mesita blanca
+  - entity: light.cube_lamp
+    position: [0.25, 0.3, 0.7]
+    kind: cube
+  # impresora 3D: la barra LED bajo la viga X
+  - entity: light.printer_chamber_light
+    position: [5.6, 3.4, 1.06]
+    kind: beam
+presence:
+  - name: Aqara FP2
+    position: [6.35, 3.6, 1.85]
+    zones:
+      - entity: binary_sensor.living_room_presence_zone_1
+        area: [0, 4.7, 0, 3.6] # Salón (todo el living, se dibuja tenue)
+      - entity: binary_sensor.living_room_presence_zone_2
+        area: [0.2, 1.5, 2.85, 3.6] # Puerta Principal
+      - entity: binary_sensor.living_room_presence_zone_3
+        area: [1.7, 4, 2.35, 3.6] # Sillón
+      - entity: binary_sensor.living_room_presence_zone_4
+        area: [4.6, 6.8, 0.75, 3.25] # Mesa
+      - entity: binary_sensor.living_room_presence_zone_6
+        area: [0.42, 1.35, 0.5, 1.9] # Ludoteca
+      - entity: binary_sensor.living_room_presence_zone_8
+        area: [2.6, 4.75, 0.45, 1.5] # frente a la TV
+readings:
+  - name: Sala
+    position: [4.35, 0.25, 0.75]
+    entities:
+      - sensor.living_room_temperature
+      - sensor.living_room_humidity
+  - name: Luz ambiente
+    position: [6.35, 3.5, 2.15]
+    entities:
+      - sensor.living_room_light_level
+  - name: Afuera
+    position: [6.9, 2.05, 1.75]
+    entities:
+      - weather.forecast_home
+# el mismo pronóstico en las ventanas: lluvia en el vidrio, nieve o niebla afuera
+weather: weather.forecast_home
+# una cortina en la ventana sur, detrás del sofá, que existe solo en el 3D (tapa el sol y la luz del día)
+covers:
+  - virtual: true
+    window: south
+    style: curtain
+    name: Cortina sillón
+tv:
+  entity: media_player.living_room_tv
+  media:
+    - media_player.tv_music
+  power_on: script.tv_ir_power_on
+# la barra WLED detrás de la TV sigue la imagen de la TV en 3D («Luces reales siguen la TV»)
+tv_lights:
+  - light.tv_backlight
+# la cámara de seguridad, en la TV en 3D desde Eventos → TV
+camera:
+  entity: camera.living_room
+  name: Cámara de seguridad
+# Modo vivo: los juegos de mesa de la casa sobre la mesa y sus mascotas (model: su aspecto)
+live:
+  games:
+    - id: tablero
+      name: Juego de tablero
+      model: hex
+    - id: cartas
+      name: Juego de cartas
+      model: tiles
+      icon: mdi:skull-outline
+    - id: rol
+      name: Juego de rol
+      model: book
+  pets:
+    - id: gato
+      name: Gato
+      model: cat
+    - id: perro
+      name: Perro
+      model: dog
+    - id: cachorro
+      name: Cachorro
+      model: puppy
+# «Modo vivo → luces reales»: los juegos de mesa iluminan la mesa; la TV y la lectura, sus modos
+live_scenes:
+  tablero: scene.modo_juego_mesa
+  rol: scene.modo_juego_mesa
+  cartas: scene.modo_juego_mesa
+  tv: scene.modo_ver_tv
+  lectura: scene.modo_leer_sillon
+# «Apagar en 15/30/60 min» en los paneles de luces, TV y enchufes: el script de docs/examples/timer-script.yaml
+timer_script: script.plano_3d_temporizador
+# menú Escenas: los modos de iluminación (cada uno con su transición) y
+# después los programas de luces; Apagar salón es un script que deja un modo como una escena (mode: true)
+actions:
+  - name: Ver TV
+    icon: mdi:television
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_ver_tv
+    data:
+      transition: 3
+  - name: Película
+    icon: mdi:movie-open
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.pelicula
+    data:
+      transition: 5
+  - name: Leer
+    icon: mdi:book-open-variant
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_leer_sillon
+    data:
+      transition: 2
+  - name: "Mesa/PC"
+    icon: mdi:desk
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_mesa_pc
+    data:
+      transition: 2
+  - name: Comer
+    icon: mdi:silverware-fork-knife
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_comer
+    data:
+      transition: 3
+  - name: Amigos
+    icon: mdi:account-group
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_amigos
+    data:
+      transition: 3
+  - name: Íntimo
+    icon: mdi:candle
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_intimo
+    data:
+      transition: 8
+  - name: Juego de mesa
+    icon: mdi:dice-multiple
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_juego_mesa
+    data:
+      transition: 2
+  - name: Llegar
+    icon: mdi:home-import-outline
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_llegar
+    data:
+      transition: 1
+  - name: Noche
+    icon: mdi:weather-night
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_noche
+    data:
+      transition: 10
+  - name: Despertar
+    icon: mdi:weather-sunset-up
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_despertar
+    data:
+      transition: 30
+  - name: General cálido
+    icon: mdi:lightbulb-on
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_comfortable_alto
+    data:
+      transition: 3
+  - name: Limpieza
+    icon: mdi:broom
+    section: Modos
+    service: scene.turn_on
+    target:
+      entity_id: scene.modo_luz_dia_sala
+    data:
+      transition: 1
+  - name: Apagar salón
+    icon: mdi:power
+    section: Modos
+    service: script.turn_on
+    target:
+      entity_id: script.living_room_off
+    mode: true
+  # stop_with: el script que lo detiene limpio (Detener deja las luces como estaban); fade: segundos que
+  # tarda la escena 3D en fundir los cambios de luz mientras corre (Terror al instante, Suave lento)
+  - name: Halloween Terror
+    icon: mdi:skull
+    section: Halloween
+    service: script.turn_on
+    target:
+      entity_id: script.halloween_terror
+    stop_with: script.halloween_detener
+    fade: 0
+  - name: Halloween Suave
+    icon: mdi:ghost
+    section: Halloween
+    service: script.turn_on
+    target:
+      entity_id: script.halloween_suave
+    stop_with: script.halloween_detener
+    fade: 8
+  - name: Detener Halloween
+    icon: mdi:stop-circle
+    section: Halloween
+    service: script.turn_on
+    target:
+      entity_id: script.halloween_detener
+  # ruleta del jugador inicial: el script lee la cantidad y los colores de estos ayudantes y pinta estas luces
+  - name: Elegir jugador inicial
+    icon: mdi:dice-multiple
+    section: Juegos
+    service: script.turn_on
+    target:
+      entity_id: script.starting_player_roulette
+    panel: starting_player
+    count: input_number.player_count
+    colors: input_select.player_colors
+    lights:
+      - light.tv_left
+      - light.tv_right
+      - light.dining_ceiling
+      - light.floor_lamp
+      - light.dining_wall
+      - light.armchair_lamp
+      - light.cube_lamp
+      - light.tv_backlight
+  - name: Show de luces
+    icon: mdi:party-popper
+    section: Luces
+    service: script.turn_on
+    target:
+      entity_id: script.light_show

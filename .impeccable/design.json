@@ -1,0 +1,378 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-16T00:52:26+00:00",
+  "title": "Design System: Plano 3D",
+  "extensions": {
+    "colorMeta": {
+      "sky-night": {
+        "role": "neutral",
+        "displayName": "Night Sky",
+        "canonical": "oklch(22.6% 0.049 271.8)",
+        "tonalRamp": [
+          "oklch(15% 0.049 271.8)",
+          "oklch(26% 0.049 271.8)",
+          "oklch(38% 0.049 271.8)",
+          "oklch(50% 0.049 271.8)",
+          "oklch(62% 0.049 271.8)",
+          "oklch(74% 0.049 271.8)",
+          "oklch(85% 0.049 271.8)",
+          "oklch(95% 0.049 271.8)"
+        ]
+      },
+      "sky-dawn": {
+        "role": "neutral",
+        "displayName": "Dawn Blush",
+        "canonical": "oklch(82.9% 0.073 45.6)",
+        "tonalRamp": [
+          "oklch(15% 0.050 45.6)",
+          "oklch(26% 0.072 45.6)",
+          "oklch(38% 0.073 45.6)",
+          "oklch(50% 0.073 45.6)",
+          "oklch(62% 0.073 45.6)",
+          "oklch(74% 0.073 45.6)",
+          "oklch(85% 0.073 45.6)",
+          "oklch(95% 0.070 45.6)"
+        ]
+      },
+      "sky-day": {
+        "role": "neutral",
+        "displayName": "Day Blue",
+        "canonical": "oklch(80.2% 0.062 242.7)",
+        "tonalRamp": [
+          "oklch(15% 0.050 242.7)",
+          "oklch(26% 0.062 242.7)",
+          "oklch(38% 0.062 242.7)",
+          "oklch(50% 0.062 242.7)",
+          "oklch(62% 0.062 242.7)",
+          "oklch(74% 0.062 242.7)",
+          "oklch(85% 0.062 242.7)",
+          "oklch(95% 0.062 242.7)"
+        ]
+      },
+      "sky-dusk": {
+        "role": "neutral",
+        "displayName": "Dusk Violet",
+        "canonical": "oklch(43.3% 0.115 299.8)",
+        "tonalRamp": [
+          "oklch(15% 0.050 299.8)",
+          "oklch(26% 0.072 299.8)",
+          "oklch(38% 0.096 299.8)",
+          "oklch(50% 0.115 299.8)",
+          "oklch(62% 0.115 299.8)",
+          "oklch(74% 0.112 299.8)",
+          "oklch(85% 0.090 299.8)",
+          "oklch(95% 0.070 299.8)"
+        ]
+      },
+      "ink-light": {
+        "role": "neutral",
+        "displayName": "Cream Ink",
+        "canonical": "oklch(94.5% 0.019 83.1)",
+        "tonalRamp": [
+          "oklch(15% 0.019 83.1)",
+          "oklch(26% 0.019 83.1)",
+          "oklch(38% 0.019 83.1)",
+          "oklch(50% 0.019 83.1)",
+          "oklch(62% 0.019 83.1)",
+          "oklch(74% 0.019 83.1)",
+          "oklch(85% 0.019 83.1)",
+          "oklch(95% 0.019 83.1)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Harbour Navy Ink",
+        "canonical": "oklch(25.6% 0.049 252.3)",
+        "tonalRamp": [
+          "oklch(15% 0.049 252.3)",
+          "oklch(26% 0.049 252.3)",
+          "oklch(38% 0.049 252.3)",
+          "oklch(50% 0.049 252.3)",
+          "oklch(62% 0.049 252.3)",
+          "oklch(74% 0.049 252.3)",
+          "oklch(85% 0.049 252.3)",
+          "oklch(95% 0.049 252.3)"
+        ]
+      },
+      "ink-mid-dark": {
+        "role": "neutral",
+        "displayName": "Deepest Ink",
+        "canonical": "oklch(12.6% 0.018 250.0)",
+        "tonalRamp": [
+          "oklch(15% 0.018 250.0)",
+          "oklch(26% 0.018 250.0)",
+          "oklch(38% 0.018 250.0)",
+          "oklch(50% 0.018 250.0)",
+          "oklch(62% 0.018 250.0)",
+          "oklch(74% 0.018 250.0)",
+          "oklch(85% 0.018 250.0)",
+          "oklch(95% 0.018 250.0)"
+        ]
+      },
+      "ink-mid-light": {
+        "role": "neutral",
+        "displayName": "Pure White Ink",
+        "canonical": "oklch(100% 0 0)",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(26% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(50% 0.000 0)",
+          "oklch(62% 0.000 0)",
+          "oklch(74% 0.000 0)",
+          "oklch(85% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "sun": {
+        "role": "primary",
+        "displayName": "Sun Amber",
+        "canonical": "oklch(82.4% 0.154 74.9)",
+        "tonalRamp": [
+          "oklch(15% 0.050 74.9)",
+          "oklch(26% 0.072 74.9)",
+          "oklch(38% 0.096 74.9)",
+          "oklch(50% 0.120 74.9)",
+          "oklch(62% 0.136 74.9)",
+          "oklch(74% 0.112 74.9)",
+          "oklch(85% 0.090 74.9)",
+          "oklch(95% 0.070 74.9)"
+        ]
+      },
+      "on-sun": {
+        "role": "primary",
+        "displayName": "Ember Text",
+        "canonical": "oklch(19.8% 0.034 83.3)",
+        "tonalRamp": [
+          "oklch(15% 0.034 83.3)",
+          "oklch(26% 0.034 83.3)",
+          "oklch(38% 0.034 83.3)",
+          "oklch(50% 0.034 83.3)",
+          "oklch(62% 0.034 83.3)",
+          "oklch(74% 0.034 83.3)",
+          "oklch(85% 0.034 83.3)",
+          "oklch(95% 0.034 83.3)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The single headline; 31px / 1.04 on phones."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "«Plano 3D» in the strip after the amber dot."
+      },
+      "body-lead": {
+        "displayName": "Body lead",
+        "purpose": "Subline under the headline, secondary ink, max 38ch; 16px on phones."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Base page text; local line 15px, footer 14px."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Tab labels; the sun's action label at 700."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Strip links (500), secondary ink."
+      },
+      "clock": {
+        "displayName": "Clock",
+        "purpose": "Rail hours, sunrise and sunset marks, the sun's time readout (11-14px)."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Pill labels (600, 15px)."
+      }
+    },
+    "derivedColors": [
+      {
+        "name": "ink-2",
+        "value": "color-mix(in oklch, var(--ink) 74%, var(--sky))",
+        "purpose": "Secondary text, major ticks, night bands; equals --ink on mid-value skies."
+      },
+      {
+        "name": "ink-3",
+        "value": "color-mix(in oklch, var(--ink) 40%, var(--sky))",
+        "purpose": "Rail hairline, minor ticks, scrollbar; never text."
+      },
+      {
+        "name": "sun-halo",
+        "value": "color-mix(in oklch, var(--sun) 24%, transparent)",
+        "purpose": "6px outline ring around the sun disc and step sun."
+      }
+    ],
+    "skyKeyframes": [
+      {
+        "at": "sunrise - 1.4h",
+        "stop": "sky-night"
+      },
+      {
+        "at": "sunrise",
+        "stop": "sky-dawn"
+      },
+      {
+        "at": "sunrise + 2h",
+        "stop": "sky-day"
+      },
+      {
+        "at": "sunset - 2h",
+        "stop": "sky-day"
+      },
+      {
+        "at": "sunset",
+        "stop": "sky-dusk"
+      },
+      {
+        "at": "sunset + 1.4h",
+        "stop": "sky-night"
+      }
+    ],
+    "shadows": [],
+    "motion": [
+      {
+        "name": "ease-sky",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Sky background (0.6s), step sun travel (0.6s), sun disc hover scale (0.3s)."
+      },
+      {
+        "name": "pill-tone",
+        "value": "0.4s",
+        "purpose": "Install pill colours following the sky."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce",
+        "purpose": "Sky, step sun and disc transitions off."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "split-5-7",
+        "value": "1100px"
+      },
+      {
+        "name": "one-column",
+        "value": "900px"
+      }
+    ],
+    "scopedExceptions": [
+      {
+        "name": "HA editor checklist",
+        "source": "src/editor.ts renderAreaImport",
+        "rule": "HA theme variables only (--primary-color, --secondary-text-color, --divider-color, --card-background-color); fallbacks are HA defaults, not palette."
+      },
+      {
+        "name": "Demo editor host and card feed",
+        "source": "demo/index.html #side, #slot",
+        "rule": "Night panel, 20px radius, standing in for HA's dialog; feeds HA variables with night values and fixed field/divider/secondary tones (#0d1124, #2c3352, #b9bdd3) that are not part of the world's palette."
+      }
+    ],
+    "openItems": [
+      {
+        "name": "Night stage",
+        "source": "src/ha-plano-3d-card.ts .stage.night and base .stage",
+        "note": "Card paints a near-black radial stage at night (and a faint 12% grey wash with 12px radius by day), contradicting the room-floats-on-the-sky rule. Owner decision pending."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Install Pill",
+      "kind": "button",
+      "refersTo": "pill-install",
+      "description": "The one solid button: ink fill, sky text, in the strip.",
+      "html": "<a class=\"ds-pill\" href=\"#\">Install</a>",
+      "css": ".ds-pill{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:999px;font:600 15px/1 Figtree,ui-sans-serif,system-ui,sans-serif;text-decoration:none;background:var(--ink,#f3ecdf);color:var(--sky,#141a33);transition:background-color .4s,color .4s}.ds-pill:hover{background:color-mix(in oklch,var(--ink,#f3ecdf) 88%,var(--sky,#141a33))}.ds-pill:focus-visible{outline:2px solid var(--ink,#f3ecdf);outline-offset:2px;border-radius:999px}"
+    },
+    {
+      "name": "Sun Action",
+      "kind": "button",
+      "refersTo": "sun-disc",
+      "description": "The amber disc on the rail: the page's primary action, with its label on a sky pill.",
+      "html": "<button class=\"ds-sun\" type=\"button\"><span class=\"ds-sun-disc\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M8 5.5v13l11-6.5z\"/></svg></span><span class=\"ds-sun-lab\">Watch a day in 48 s <span class=\"ds-sun-clock\">12:30</span></span></button>",
+      "css": ".ds-sun{display:inline-flex;align-items:center;gap:12px;height:44px;padding:0 20px 0 0;border:0;background:none;cursor:pointer;color:var(--ink,#f3ecdf);font:700 16px/1 Figtree,ui-sans-serif,system-ui,sans-serif;white-space:nowrap}.ds-sun-disc{width:44px;height:44px;border-radius:50%;background:var(--sun,#ffb53d);color:var(--on-sun,#1d1403);display:grid;place-items:center;outline:6px solid color-mix(in oklch,var(--sun,#ffb53d) 24%,transparent);transition:transform .3s cubic-bezier(.16,1,.3,1)}.ds-sun:hover .ds-sun-disc{transform:scale(1.06)}.ds-sun:focus-visible{outline:2px solid var(--ink,#f3ecdf);outline-offset:2px;border-radius:4px}.ds-sun-lab{background:var(--sky,#141a33);padding:6px 10px;border-radius:999px}.ds-sun-clock{font:500 13px/1 'Martian Mono',ui-monospace,monospace;color:color-mix(in oklch,var(--ink,#f3ecdf) 74%,var(--sky,#141a33))}"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "Text tabs with a 2px ink underline on the selected one.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button role=\"tab\" aria-selected=\"true\">The room</button><button role=\"tab\" aria-selected=\"false\">Build yours</button></div>",
+      "css": ".ds-tabs{display:flex;gap:24px}.ds-tabs button{appearance:none;background:none;border:0;padding:12px 0 10px;font:600 16px/1 Figtree,ui-sans-serif,system-ui,sans-serif;color:color-mix(in oklch,var(--ink,#f3ecdf) 74%,var(--sky,#141a33));cursor:pointer;border-bottom:2px solid transparent}.ds-tabs button[aria-selected=true]{color:var(--ink,#f3ecdf);border-bottom-color:var(--ink,#f3ecdf)}.ds-tabs button:hover{color:var(--ink,#f3ecdf)}.ds-tabs button:focus-visible{outline:2px solid var(--ink,#f3ecdf);outline-offset:2px;border-radius:4px}"
+    },
+    {
+      "name": "Strip",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "Wordmark with the amber dot, secondary-ink links, the ink Install pill.",
+      "html": "<header class=\"ds-strip\"><a class=\"ds-mark\" href=\"#\"><i></i>Plano 3D</a><nav><a href=\"#\">Español</a><a href=\"#\">GitHub</a></nav></header>",
+      "css": ".ds-strip{height:56px;display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--sky,#141a33);color:var(--ink,#f3ecdf);padding:0 16px}.ds-mark{display:inline-flex;align-items:center;gap:10px;font:700 20px/1 'Bricolage Grotesque',ui-sans-serif,sans-serif;letter-spacing:-.02em;text-decoration:none;color:inherit}.ds-mark i{width:14px;height:14px;border-radius:50%;background:var(--sun,#ffb53d);display:block}.ds-strip nav{display:flex;gap:4px}.ds-strip nav a{font:500 15px/1 Figtree,ui-sans-serif,system-ui,sans-serif;text-decoration:none;color:color-mix(in oklch,var(--ink,#f3ecdf) 74%,var(--sky,#141a33));padding:12px 10px;border-radius:999px}.ds-strip nav a:hover{color:var(--ink,#f3ecdf)}.ds-strip a:focus-visible{outline:2px solid var(--ink,#f3ecdf);outline-offset:2px;border-radius:4px}"
+    },
+    {
+      "name": "24 h Rail",
+      "kind": "custom",
+      "refersTo": "sun-disc",
+      "description": "Hairline day rail with ticks, night bands, clock-face hours and the sun riding it.",
+      "html": "<div class=\"ds-rail\"><div class=\"ds-line\"></div><div class=\"ds-band\" style=\"left:0;width:28%\"></div><div class=\"ds-band\" style=\"left:70%;width:30%\"></div><div class=\"ds-tick ds-major\" style=\"left:0\"></div><div class=\"ds-tick ds-major\" style=\"left:25%\"></div><div class=\"ds-tick ds-major\" style=\"left:50%\"></div><div class=\"ds-tick ds-major\" style=\"left:75%\"></div><span class=\"ds-hour\" style=\"left:25%\">06</span><span class=\"ds-hour\" style=\"left:50%\">12</span><span class=\"ds-hour\" style=\"left:75%\">18</span><span class=\"ds-dot\" style=\"left:52%\"></span></div>",
+      "css": ".ds-rail{position:relative;height:76px;background:var(--sky,#141a33)}.ds-line{position:absolute;left:0;right:0;top:38px;height:1px;background:color-mix(in oklch,var(--ink,#f3ecdf) 40%,var(--sky,#141a33))}.ds-band{position:absolute;top:37px;height:3px;border-radius:2px;background:color-mix(in oklch,var(--ink,#f3ecdf) 74%,var(--sky,#141a33))}.ds-tick{position:absolute;top:33px;width:1px;height:11px;background:color-mix(in oklch,var(--ink,#f3ecdf) 40%,var(--sky,#141a33))}.ds-major{top:31px;height:15px;background:color-mix(in oklch,var(--ink,#f3ecdf) 74%,var(--sky,#141a33))}.ds-hour{position:absolute;top:52px;transform:translateX(-50%);font:500 11px/1 'Martian Mono',ui-monospace,monospace;letter-spacing:.02em;color:color-mix(in oklch,var(--ink,#f3ecdf) 74%,var(--sky,#141a33))}.ds-dot{position:absolute;top:38px;width:28px;height:28px;border-radius:50%;background:var(--sun,#ffb53d);transform:translate(-50%,-50%);outline:6px solid color-mix(in oklch,var(--sun,#ffb53d) 24%,transparent);transition:left .6s cubic-bezier(.16,1,.3,1)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The sky over the room",
+    "overview": "**Creative North Star: \"The sky over the room\"**\n\nThe demo page is the sky outside the room. Its entire ground is one colour, the sky at the visitor's local hour, interpolated in oklch between four keyframes placed around today's sunrise and sunset. Pressing the sun drags the page and the embedded room through 24 hours together, so the page never sits still as a neutral frame around a product; it is the weather the product lives in.\n\nDensity is low and the composition is spare: a thin strip, a large display headline, the room on a stage, and one hairline 24-hour rail running the full width. Sections are fields of sky separated by space, never boxes. There is exactly one loud object in any viewport, the amber sun disc on the rail, and it is also the primary action.\n\nThe world refuses the boxed demo on near-black with a glow. Nothing on the page is grey: every secondary tone is ink mixed into the current sky, so the palette stays in key at every hour.",
+    "keyCharacteristics": [
+      "One drenched ground colour that follows the clock (four sky stops, oklch interpolation).",
+      "Ink flips between a cream and a deep navy by computed contrast, never by time of day alone.",
+      "Amber is the sun and nothing else.",
+      "Lines are hairlines; containers are absent.",
+      "Clock times speak in a monospace; everything else in a warm grotesque pair."
+    ],
+    "rules": [
+      {
+        "name": "The Contrast Picks The Ink Rule",
+        "body": "The ink is whichever of cream or navy has more contrast against the current sky mix, not a per-stop choice. If that ink is under 6:1, it steps to the deepest navy or pure white, and secondary ink collapses to primary ink so body text holds 4.5:1.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink-Into-Sky Rule",
+        "body": "Secondary ink is `color-mix(in oklch, ink 74%, sky)`; tertiary ink is `color-mix(in oklch, ink 40%, sky)`. Tertiary ink carries only lines, ticks and the scrollbar, never text. No decorative greys anywhere on the page.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Sun Rule",
+        "body": "On the page, amber appears only as the sun and its echoes (disc, step sun, wordmark dot, halo, selection), always as a fill with ember text on it. It is never text colour, border or background of a section.",
+        "section": "colors"
+      },
+      {
+        "name": "The Almanac Voice Rule",
+        "body": "Martian Mono appears only on the 24 h rail and in the sun's clock readout. It never sets a headline, a button label or body copy.",
+        "section": "typography"
+      },
+      {
+        "name": "The Room Floats On The Sky Rule (intent; see open item)",
+        "body": "The embedded card gets a transparent card background, no box shadow and no border width, so the room is meant to sit directly on the sky without a slab.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** paint the whole page ground with the sky at the current hour and let every other tone derive from sky and ink.",
+      "**Do** derive secondary ink as ink 74% into sky and tertiary ink as ink 40% into sky, and keep tertiary ink off text.",
+      "**Do** keep exactly one loud object per viewport: the amber sun on the rail.",
+      "**Do** separate sections with space on the 8px unit, not with rules or boxes.",
+      "**Do** keep pressable things at 44px minimum height where the build already does (pills, the sun, the sun caption).",
+      "**Do** set clock times in Martian Mono, and keep that face to the rail and the sun's readout."
+    ],
+    "donts": [
+      "**Don't** use amber as text, border or section background on the page; it is a fill with ember text.",
+      "**Don't** introduce greys; a tone that is not ink-into-sky does not belong on the page.",
+      "**Don't** draw boxes, cards or page shadows around content; the only lines are the rail's hairlines, the tab underline and the step dots.",
+      "**Don't** put the room on a dark slab with a glow.",
+      "**Don't** apply the sky palette inside the HA editor checklist; it follows HA's theme variables."
+    ]
+  }
+}

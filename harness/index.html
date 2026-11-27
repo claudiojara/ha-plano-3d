@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plano 3D · harness</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root { color-scheme: dark; --primary-color: #ffb53d; --primary-text-color: #e9e7e3; --secondary-text-color: #a3a09a; }
+      body { margin: 0; background: #0b0c10; color: #ddd; font: 14px/1.4 system-ui, sans-serif; }
+      main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+      h1 { font-size: 15px; font-weight: 600; margin: 0 0 12px; color: #aaa; }
+      ha-card { background: #16181f; border-radius: 12px; }
+      .tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+      .tools button { background: #22252e; color: #eee; border: 1px solid #333; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+      #log { font: 12px/1.5 ui-monospace, monospace; color: #9fd; white-space: pre-wrap; max-height: 160px; overflow: auto; background: #111; padding: 8px; border-radius: 8px; }
+      body.with-editor main { max-width: 1500px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+      body.with-editor main > h1, body.with-editor .tools, body.with-editor #log { grid-column: 1; }
+      #editor { grid-column: 2; grid-row: 1 / span 4; background: #16181f; border-radius: 12px; padding: 14px; max-height: calc(100vh - 32px); overflow: auto; position: sticky; top: 16px; }
+      #editor input, #editor select, #editor textarea { background: #0f1116; color: #eee; border: 1px solid #333; border-radius: 6px; padding: 5px 6px; font: inherit; }
+      /* ?theme=light: what a light Home Assistant theme sets */
+      :root.light { color-scheme: light; --primary-color: #03a9f4; --primary-text-color: #212121; --secondary-text-color: #727272; --card-background-color: #ffffff; --ha-card-background: #ffffff; }
+      :root.light body { background: #fafafa; color: #222; }
+      :root.light ha-card { background: var(--ha-card-background); box-shadow: 0 2px 2px rgba(0, 0, 0, 0.14), 0 1px 5px rgba(0, 0, 0, 0.12); }
+      :root.light h1 { color: #555; }
+      :root.light #log { background: #f0f0f0; color: #064; }
+      @media (max-width: 480px) { main { padding: 0; } h1, .tools, #log { margin: 8px; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Plano 3D · harness con <code>hass</code> simulado (no toca Home Assistant)</h1>
+      <div id="slot"></div>
+      <div class="tools">
+        <button id="ext">Simular cambio externo (Lampara Sala)</button>
+        <button id="off">Apagar luz de techo desde fuera</button>
+      </div>
+      <div id="log" aria-live="polite"></div>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

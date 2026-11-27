@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { allLightsOff, freeSpot, isFree, obstacles, parseColor, residentGoal, resolveResidents, segmentClear, spotFor, walkMs, walkPath, type ResidentInput } from "../src/residents";
+import { DEFAULT_LIVE, resolveLive } from "../src/live-mode";
+import { GENERIC_ROOM } from "../src/room-config";
+import { EXAMPLE_HOME } from "../src/examples/example-home";
+import { resolvePresence } from "../src/presence";
+import type { HassEntity } from "../src/types";
+import { EXAMPLE_ROOM } from "./example-room";
+
+const st = (entity_id: string, state: string): HassEntity => ({ entity_id, state, attributes: {}, last_changed: "", last_updated: "" });
+const states = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, st(k, v)]));
+const PRESENCE = resolvePresence(EXAMPLE_HOME.presence);
+const FP2 = "binary_sensor.living_room_presence_zone_";
+const LIGHTS = ["light.a", "light.b"];
+const input = (o: Partial<ResidentInput> & { s?: Record<string, string> }): ResidentInput => ({ tvOn: false, lights: LIGHTS, presence: PRESENCE, states: states({ "light.a": "on", "light.b": "off", ...(o.s ?? {}) }), ...o });
+
+describe("resolveResidents", () => {
+  it("omitted or false: none; true: the Modo vivo pets; a list with names, looks and colours", () => {
+    expect(resolveResidents(undefined, DEFAULT_LIVE)).toEqual([]);
+    expect(resolveResidents(false, DEFAULT_LIVE)).toEqual([]);
+    const live = resolveLive(EXAMPLE_HOME.live);
+    expect(resolveResidents(true, live).map((r) => [r.id, r.name, r.model])).toEqual([
+      ["gato", "Gato", "cat"],
+      ["perro", "Perro", "dog"],
+      ["cachorro", "Cachorro", "puppy"],
+    ]);
+    expect(resolveResidents([{ name: " Gato ", model: "cat", color: [10, 20, 30] }, { model: "dog", id: "rocco" }], DEFAULT_LIVE)).toEqual([
+      { id: "resident_1", model: "cat", name: "Gato", color: [10, 20, 30] },
+      { id: "rocco", model: "dog" },
+    ]);
+  });
+
+  it("rejects what it cannot draw", () => {
+    expect(() => resolveResidents([{ model: "horse" }], DEFAULT_LIVE)).toThrow(/model/);
+    expect(() => resolveResidents([{ model: "cat", color: "blue" }], DEFAULT_LIVE)).toThrow(/color/);
+    expect(() => resolveResidents([{ model: "cat", id: "a" }, { model: "dog", id: "a" }], DEFAULT_LIVE)).toThrow(/already/);
+    expect(() => resolveResidents(new Array(5).fill({ model: "cat" }), DEFAULT_LIVE)).toThrow(/at most/);
+    expect(() => resolveResidents("cat", DEFAULT_LIVE)).toThrow(/residents/);
+    expect(parseColor("#C8904a")).toEqual([200, 144, 74]);
+    expect(parseColor("c8904a")).toEqual([200, 144, 74]);
+    expect(parseColor([300, 0, 0])).toBeUndefined();
+  });
+});
+
+describe("residentGoal", () => {
+  it("TV first (a film in the dark too), then sleep when every light is off, then the occupied zone, else home", () => {
+    expect(residentGoal(input({ tvOn: true, s: { "light.a": "off" } })).activity).toBe("tv");
+    expect(residentGoal(input({ s: { "light.a": "off" } })).activity).toBe("sleep");
+    expect(residentGoal(input({ s: { [`${FP2}3`]: "on" } }))).toMatchObject({ activity: "zone", zone: { entity: `${FP2}3` } });
+    expect(residentGoal(input({})).activity).toBe("home");
+  });
+
+  it("all lights off ignores unavailable lights and never holds for a card without lights", () => {
+    expect(allLightsOff(LIGHTS, states({ "light.a": "off", "light.b": "unavailable" }))).toBe(true);
+    expect(allLightsOff(LIGHTS, states({ "light.a": "unavailable", "light.b": "unavailable" }))).toBe(false);
+    expect(allLightsOff([], {})).toBe(false);
+  });
+
+  it("goes to the smallest occupied zone (not the whole living area) and stays while it is still occupied", () => {
+    const both = input({ s: { [`${FP2}1`]: "on", [`${FP2}3`]: "on", [`${FP2}4`]: "on" } });
+    expect(residentGoal(both).zone?.entity).toBe(`${FP2}3`); // sofa < table < whole area
+    expect(residentGoal(both, `${FP2}4`).zone?.entity).toBe(`${FP2}4`);
+    expect(residentGoal(input({ s: { [`${FP2}1`]: "on" } }), `${FP2}4`).zone?.entity).toBe(`${FP2}1`);
+  });
+});
+
+describe("spots and walks", () => {
+  it("obstacles are the furniture reaching the floor, not the rug", () => {
+    const obs = obstacles(GENERIC_ROOM);
+    expect(obs.length).toBeGreaterThan(3);
+    expect(isFree(GENERIC_ROOM, [2.5, 2.6])).toBe(true); // on the rug, between the coffee table and the sofa
+    expect(isFree(GENERIC_ROOM, [2.5, 3.5])).toBe(false); // in the sofa
+    expect(isFree(GENERIC_ROOM, [0.05, 2])).toBe(false); // in the wall
+  });
+
+  it("a zone over the sofa sends them to free floor next to it", () => {
+    const p = freeSpot(EXAMPLE_ROOM, [2.85, 2.97]);
+    expect(isFree(EXAMPLE_ROOM, p)).toBe(true);
+    expect(Math.hypot(p[0] - 2.85, p[1] - 2.97)).toBeLessThan(1.2);
+  });
+
+  it("the TV spot is in front of the screen, facing it; several residents do not overlap", () => {
+    const a = spotFor({ activity: "tv" }, GENERIC_ROOM, 0);
+    const b = spotFor({ activity: "tv" }, GENERIC_ROOM, 1);
+    expect(a.x).toBeCloseTo(2.5, 1);
+    expect(a.y).toBeGreaterThan(1);
+    expect(a.heading).toBeCloseTo(-Math.PI / 2);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.3);
+    expect(spotFor({ activity: "sleep" }, GENERIC_ROOM, 0).pose).toBe("sleep");
+    expect(spotFor({ activity: "home" }, GENERIC_ROOM, 0).pose).toBe("sit");
+    for (const i of [0, 1, 2, 3]) {
+      const s = spotFor({ activity: "home" }, EXAMPLE_ROOM, i);
+      expect(isFree(EXAMPLE_ROOM, [s.x, s.y])).toBe(true);
+    }
+  });
+
+  it("walks around the TV cabinet instead of through it (under the coffee table is fine)", () => {
+    expect(segmentClear(GENERIC_ROOM, [2.5, 2.8], [2.5, 1.4])).toBe(true);
+    const from: [number, number] = [1.2, 0.3];
+    const to: [number, number] = [3.8, 0.3];
+    expect(segmentClear(GENERIC_ROOM, from, to)).toBe(false);
+    const path = walkPath(GENERIC_ROOM, from, to);
+    expect(path.length).toBeGreaterThan(2);
+    for (let i = 1; i < path.length; i++) expect(segmentClear(GENERIC_ROOM, path[i - 1], path[i])).toBe(true);
+    expect(walkMs(path)).toBeGreaterThanOrEqual(800);
+    expect(walkMs(path)).toBeLessThanOrEqual(6000);
+  });
+});

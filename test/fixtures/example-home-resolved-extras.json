@@ -1,0 +1,367 @@
+{
+  "actions": [
+    {
+      "kind": "service",
+      "name": "Ver TV",
+      "icon": "mdi:television",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_ver_tv"
+      },
+      "data": {
+        "transition": 3
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Película",
+      "icon": "mdi:movie-open",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.pelicula"
+      },
+      "data": {
+        "transition": 5
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Leer",
+      "icon": "mdi:book-open-variant",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_leer_sillon"
+      },
+      "data": {
+        "transition": 2
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Mesa/PC",
+      "icon": "mdi:desk",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_mesa_pc"
+      },
+      "data": {
+        "transition": 2
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Comer",
+      "icon": "mdi:silverware-fork-knife",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_comer"
+      },
+      "data": {
+        "transition": 3
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Amigos",
+      "icon": "mdi:account-group",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_amigos"
+      },
+      "data": {
+        "transition": 3
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Íntimo",
+      "icon": "mdi:candle",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_intimo"
+      },
+      "data": {
+        "transition": 8
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Juego de mesa",
+      "icon": "mdi:dice-multiple",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_juego_mesa"
+      },
+      "data": {
+        "transition": 2
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Llegar",
+      "icon": "mdi:home-import-outline",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_llegar"
+      },
+      "data": {
+        "transition": 1
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Noche",
+      "icon": "mdi:weather-night",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_noche"
+      },
+      "data": {
+        "transition": 10
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Despertar",
+      "icon": "mdi:weather-sunset-up",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_despertar"
+      },
+      "data": {
+        "transition": 30
+      }
+    },
+    {
+      "kind": "service",
+      "name": "General cálido",
+      "icon": "mdi:lightbulb-on",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_comfortable_alto"
+      },
+      "data": {
+        "transition": 3
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Limpieza",
+      "icon": "mdi:broom",
+      "section": "Modos",
+      "service": "scene.turn_on",
+      "target": {
+        "entity_id": "scene.modo_luz_dia_sala"
+      },
+      "data": {
+        "transition": 1
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Apagar salón",
+      "icon": "mdi:power",
+      "section": "Modos",
+      "service": "script.turn_on",
+      "target": {
+        "entity_id": "script.living_room_off"
+      },
+      "mode": true
+    },
+    {
+      "kind": "service",
+      "name": "Halloween Terror",
+      "icon": "mdi:skull",
+      "section": "Halloween",
+      "service": "script.turn_on",
+      "target": {
+        "entity_id": "script.halloween_terror"
+      },
+      "stopWith": "script.halloween_detener",
+      "fade": 0
+    },
+    {
+      "kind": "service",
+      "name": "Halloween Suave",
+      "icon": "mdi:ghost",
+      "section": "Halloween",
+      "service": "script.turn_on",
+      "target": {
+        "entity_id": "script.halloween_suave"
+      },
+      "stopWith": "script.halloween_detener",
+      "fade": 8
+    },
+    {
+      "kind": "service",
+      "name": "Detener Halloween",
+      "icon": "mdi:stop-circle",
+      "section": "Halloween",
+      "service": "script.turn_on",
+      "target": {
+        "entity_id": "script.halloween_detener"
+      }
+    },
+    {
+      "kind": "service",
+      "name": "Elegir jugador inicial",
+      "icon": "mdi:dice-multiple",
+      "section": "Juegos",
+      "service": "script.turn_on",
+      "target": {
+        "entity_id": "script.starting_player_roulette"
+      },
+      "panel": "starting_player",
+      "count": "input_number.player_count",
+      "colors": "input_select.player_colors",
+      "lights": [
+        "light.tv_left",
+        "light.tv_right",
+        "light.dining_ceiling",
+        "light.floor_lamp",
+        "light.dining_wall",
+        "light.armchair_lamp",
+        "light.cube_lamp",
+        "light.tv_backlight"
+      ]
+    },
+    {
+      "kind": "service",
+      "name": "Show de luces",
+      "icon": "mdi:party-popper",
+      "section": "Luces",
+      "service": "script.turn_on",
+      "target": {
+        "entity_id": "script.light_show"
+      }
+    }
+  ],
+  "tvLights": [
+    "light.tv_backlight"
+  ],
+  "camera": {
+    "entity": "camera.living_room",
+    "name": "Cámara de seguridad"
+  },
+  "liveScenes": {
+    "tablero": "scene.modo_juego_mesa",
+    "rol": "scene.modo_juego_mesa",
+    "cartas": "scene.modo_juego_mesa",
+    "tv": "scene.modo_ver_tv",
+    "lectura": "scene.modo_leer_sillon"
+  },
+  "live": {
+    "games": [
+      {
+        "id": "tablero",
+        "model": "hex",
+        "name": "Juego de tablero",
+        "kind": "game"
+      },
+      {
+        "id": "cartas",
+        "model": "tiles",
+        "name": "Juego de cartas",
+        "icon": "mdi:skull-outline",
+        "kind": "game"
+      },
+      {
+        "id": "rol",
+        "model": "book",
+        "name": "Juego de rol",
+        "kind": "game"
+      }
+    ],
+    "pets": [
+      {
+        "id": "gato",
+        "model": "cat",
+        "name": "Gato",
+        "kind": "pet"
+      },
+      {
+        "id": "perro",
+        "model": "dog",
+        "name": "Perro",
+        "kind": "pet"
+      },
+      {
+        "id": "cachorro",
+        "model": "puppy",
+        "name": "Cachorro",
+        "kind": "pet"
+      }
+    ]
+  },
+  "menu": {
+    "scenes": true,
+    "lights": true,
+    "view": true,
+    "live": true,
+    "ambience": true,
+    "views": true,
+    "simulation": true,
+    "devices": true
+  },
+  "tapAction": "panel",
+  "weather": "weather.forecast_home",
+  "sun": {
+    "orientation": 0
+  },
+  "devices": [
+    {
+      "kind": "cover",
+      "entity": "plano_3d.cover_south",
+      "virtual": true,
+      "name": "Cortina sillón",
+      "opening": {
+        "wall": "south",
+        "index": 2,
+        "type": "window"
+      },
+      "style": "curtain"
+    }
+  ],
+  "fun": true,
+  "residents": [],
+  "roulette": {
+    "offered": "auto",
+    "config": {
+      "lights": [],
+      "colors": [
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "purple",
+        "orange",
+        "pink",
+        "cyan"
+      ],
+      "view": {
+        "kind": "table"
+      }
+    }
+  },
+  "seasonal": {
+    "mode": "auto"
+  },
+  "style": "normal",
+  "timerScript": "script.plano_3d_temporizador",
+  "panelPosition": "anchored",
+  "viewMode": "3d",
+  "alerts": true,
+  "rainSensor": null
+}

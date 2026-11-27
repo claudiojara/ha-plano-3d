@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Tu salón en 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --night: #101119; --night-2: #191a25; --night-3: #252736; --night-ink: #ece6da; --night-muted: #9d978c;
+  --amber: #ffb53d; --amber-soft: #ffe2ab; --ember: #c2410c; --ember-ink: #fff;
+  --paper: #f7f3ec; --card: #fffdf9; --ink: #221f1b; --muted: #6a645b; --rule: #e0d7c9;
+  --wood: #b48e64; --teal: #0e7490; --teal-soft: #dff1f4; --green: #3a7d44;
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+  --body: "Figtree", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+@page { size: A4; margin: 0 }
+* { box-sizing: border-box; margin: 0; padding: 0 }
+html, body { background: #555 }
+body { counter-reset: pg; font-family: var(--body); color: var(--ink); font-size: 10.9pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact }
+.page { width: 210mm; height: 297mm; position: relative; overflow: hidden; background: var(--paper); padding: 17mm 17mm 20mm; break-after: page; margin: 0 auto 8mm }
+@media print { html, body { background: none } .page { margin: 0 } }
+
+/* running header / footer */
+.run { position: absolute; left: 17mm; right: 17mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 8pt; color: var(--muted); letter-spacing: .02em }
+.page { counter-increment: pg }
+.run b { color: var(--ember); font-weight: 700 }
+.run .pn::after { content: counter(pg) }
+.kicker { font-family: var(--display); font-weight: 700; font-size: 9pt; letter-spacing: .14em; text-transform: uppercase; color: var(--ember); display: flex; align-items: center; gap: 8px; margin-bottom: 5mm }
+.kicker .cube { width: 22px; height: 22px }
+
+h1, h2, h3 { font-family: var(--display); line-height: 1.08; letter-spacing: -.01em }
+h2 { font-size: 25pt; font-weight: 800; margin-bottom: 4mm }
+h3 { font-size: 12.5pt; font-weight: 700; margin: 5mm 0 2mm }
+p { margin-bottom: 2.6mm; max-width: 165mm }
+.lede { font-size: 12pt; color: #3b362f; margin-bottom: 5mm; line-height: 1.45 }
+strong { font-weight: 700 }
+code { font-family: var(--mono); font-size: .86em; background: #efe7da; padding: .05em .35em; border-radius: 4px; color: #6b2a0a }
+ul.dots { list-style: none; margin: 0 0 3mm }
+ul.dots li { position: relative; padding-left: 15px; margin-bottom: 1.4mm }
+ul.dots li::before { content: ""; position: absolute; left: 0; top: .55em; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px #ffe8c2 }
+ol.steps { list-style: none; counter-reset: s; margin: 0 0 3mm }
+ol.steps li { counter-increment: s; position: relative; padding-left: 30px; margin-bottom: 2.2mm }
+ol.steps li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 20px; height: 20px; border-radius: 50%; background: var(--ember); color: #fff; font: 700 9pt/20px var(--display); text-align: center }
+.small, .small li, .small td { font-size: 9.6pt }
+
+/* prompt box */
+.prompt { background: var(--night); color: var(--night-ink); border-radius: 12px; padding: 4.2mm 5mm 4.4mm; margin: 3mm 0 4mm; position: relative; box-shadow: inset 0 0 0 1px #2c2e3f }
+.prompt .tag { font: 700 7.6pt var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--amber); display: flex; align-items: center; gap: 6px; margin-bottom: 2.2mm }
+.prompt .tag::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 10px 3px rgba(255,181,61,.55) }
+.prompt p, .prompt li { font-family: var(--mono); font-size: 8.7pt; line-height: 1.55; color: #e9e2d4; max-width: none }
+.prompt p { margin-bottom: 1.6mm }
+.prompt ul { list-style: none; margin: 0 0 1.6mm }
+.prompt li { padding-left: 12px; position: relative; margin-bottom: .6mm }
+.prompt li::before { content: "–"; position: absolute; left: 0; color: var(--amber) }
+.prompt em { font-style: normal; color: var(--amber-soft); background: rgba(255,181,61,.12); padding: 0 .25em; border-radius: 3px }
+
+/* code block */
+pre.code { font: 7.9pt/1.38 var(--mono); background: #191a25; color: #ffe2ab; border-radius: 10px; padding: 3.5mm 4.5mm; margin: 2mm 0 3mm; white-space: pre; overflow: hidden }
+pre.code .c { color: #8d8a99 }
+
+/* callouts */
+.note { --dot: var(--amber); border: 1px solid #f1d9a8; background: #fff6e4; padding: 3mm 4mm; border-radius: 10px; margin: 3mm 0 4mm; font-size: 9.6pt }
+.note.teal { --dot: var(--teal); border-color: #b8dde3; background: var(--teal-soft) }
+.note.ember { --dot: var(--ember); border-color: #f2c3a8; background: #fdeadf }
+.note b.t { display: flex; align-items: center; gap: 7px; font-family: var(--display); font-size: 10pt; margin-bottom: .8mm }
+.note b.t::before { content: ""; width: 9px; height: 9px; border-radius: 3px; transform: rotate(45deg); background: var(--dot); flex: none }
+.note p:last-child { margin-bottom: 0 }
+.appstep { display: flex; gap: 4mm; margin: 0 0 4.5mm }
+.appstep .num { flex: none; width: 8mm; height: 8mm; border-radius: 50%; background: var(--ember); color: #fff; font-family: var(--display); font-weight: 700; display: grid; place-items: center; font-size: 11pt; margin-top: .5mm }
+.appstep > div { flex: 1; min-width: 0 }
+.appstep h3 { margin-top: 0 }
+.appshot { position: relative; margin-top: 2mm; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px #2a2c3c, 0 6px 18px rgba(16,17,25,.25) }
+.appshot img { display: block; width: 100% }
+.appshot .mark { position: absolute; border: 2.5px solid var(--amber); border-radius: 10px; box-shadow: 0 0 0 3px rgba(255,181,61,.25) }
+
+/* figures */
+figure { margin: 3mm 0 4mm }
+figure img { display: block; width: 100%; border-radius: 10px }
+figure.dark img { box-shadow: 0 0 0 1px #2a2c3c, 0 6px 18px rgba(16,17,25,.25) }
+figure.light img { box-shadow: 0 0 0 1px var(--rule) }
+figcaption { font-size: 8.4pt; color: var(--muted); margin-top: 1.6mm; line-height: 1.4 }
+figcaption b { color: var(--ink) }
+img.crop { height: 64mm; object-fit: cover }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm }
+.split { display: grid; grid-template-columns: 1.15fr .85fr; gap: 7mm; align-items: start }
+.side { display: grid; grid-template-columns: 1fr 52mm; gap: 6mm; align-items: start }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; font-size: 9pt; margin: 2mm 0 4mm }
+th { text-align: left; font-family: var(--display); font-weight: 700; font-size: 8.4pt; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid var(--ink); padding: 1.6mm 2mm }
+td { border-bottom: 1px solid var(--rule); padding: 1.6mm 2mm; vertical-align: top }
+td:first-child, th:first-child { padding-left: 0 }
+.who { display: inline-block; font: 700 7.6pt var(--display); letter-spacing: .08em; text-transform: uppercase; padding: .6mm 2mm; border-radius: 99px; white-space: nowrap }
+.who.c { background: var(--night); color: var(--amber) }
+.who.t { background: var(--ember); color: #fff }
+
+/* cards */
+.card { background: var(--card); border: 1px solid var(--rule); border-radius: 12px; padding: 4mm 4.5mm }
+.card h3 { font-family: var(--display); font-size: 10.5pt; margin: 0 0 1.2mm; line-height: 1.2; display: flex; align-items: center; gap: 7px }
+.card p { font-size: 9.2pt; margin-bottom: 0 }
+.card p + p { margin-top: 1.4mm }
+.ico { width: 20px; height: 20px; flex: none }
+
+/* ---------- cover ---------- */
+.cover { background: radial-gradient(120% 70% at 70% 38%, #2a2118 0%, #151520 55%, #0c0d14 100%); color: var(--night-ink); padding: 0 }
+.cover .shot { position: absolute; left: -6mm; right: -6mm; top: 30mm; height: 158mm; background: url(img/hero-calido.jpg) center 45% / cover; -webkit-mask-image: radial-gradient(75% 70% at 50% 50%, #000 52%, transparent 100%); mask-image: radial-gradient(75% 70% at 50% 50%, #000 52%, transparent 100%) }
+.cover .top { position: absolute; left: 18mm; right: 18mm; top: 18mm; display: flex; justify-content: space-between; align-items: center; font: 700 8.4pt var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--amber) }
+.cover .top span:last-child { color: var(--night-muted) }
+.cover .title { position: absolute; left: 18mm; right: 18mm; bottom: 34mm }
+.cover h1 { font-size: 54pt; font-weight: 800; line-height: .95; letter-spacing: -.025em; color: #fff7e8 }
+.cover h1 .glow { color: var(--amber); text-shadow: 0 0 28px rgba(255,181,61,.55) }
+.cover .sub { font-size: 14pt; color: #d8d0c2; margin-top: 6mm; max-width: 150mm; line-height: 1.35 }
+.cover .meta { position: absolute; left: 18mm; right: 18mm; bottom: 15mm; display: flex; gap: 10mm; font-size: 8.6pt; color: var(--night-muted); border-top: 1px solid #2d2f40; padding-top: 4mm }
+.cover .meta b { color: var(--night-ink); font-weight: 600; display: block }
+
+/* stage chip header */
+.stage { display: flex; align-items: center; gap: 10px; margin-bottom: 3mm }
+.stage .n { font: 800 34pt/1 var(--display); color: var(--ember); text-shadow: 0 0 18px rgba(255,181,61,.75) }
+.stage .l { font: 700 9pt var(--display); color: var(--ember); line-height: 1.3 }
+.stage .l .lab { display: block; font-weight: 700; letter-spacing: .14em; text-transform: uppercase }
+.stage .l span { display: block; color: var(--muted); letter-spacing: .04em; font-weight: 500; font-family: var(--body); font-size: 9pt }
+.stage.day .n { color: var(--teal); text-shadow: 0 0 18px rgba(14,116,144,.45) }
+.stage.day .l { color: var(--teal) }
+
+.tick { list-style: none }
+.tick li { padding-left: 24px; position: relative; margin-bottom: 1.8mm; font-size: 9.6pt }
+.tick li::before { content: ""; position: absolute; left: 0; top: 1px; width: 14px; height: 14px; border: 2px solid var(--ember); border-radius: 4px }
+.key { display: inline-block; font: 600 8pt var(--body); border: 1px solid #cdbfa9; border-bottom-width: 2px; background: #fffdf9; border-radius: 5px; padding: 0 1.6mm; white-space: nowrap }
+</style>
+</head>
+<body>
+
+<!-- reusable isometric cube -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="cube" viewBox="0 0 24 24"><path d="M12 2 21 7 12 12 3 7Z" fill="#ffb53d"/><path d="M3 7 12 12 12 22 3 17Z" fill="#c2410c"/><path d="M21 7 12 12 12 22 21 17Z" fill="#8a2f09"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============ PORTADA ============ -->
+<section class="page cover">
+  <div class="top"><span>Guía · Home Assistant + Claude Desktop</span><span>Edición 3 · noviembre 2026</span></div>
+  <div class="shot"></div>
+  <div class="title">
+    <h1>Tu salón<br>en <span class="glow">3D</span>,<br>con las luces en vivo</h1>
+    <p class="sub">Instala la tarjeta Plano 3D desde el Marketplace, ubica tus luces tocando la pantalla y, si quieres, deja que Claude convierta unas fotos de tu sala en un modelo 3D. La tarjeta gira, brilla con el color real de cada luz y la controla con un toque. No necesitas saber programar.</p>
+  </div>
+  <div class="meta">
+    <div><b>Para quién</b>Usuarios de Home Assistant que no programan</div>
+    <div><b>Herramientas</b>La tarjeta Plano 3D y, para describir tu sala, Claude Desktop</div>
+    <div><b>Imágenes</b>El living genérico que trae la tarjeta</div>
+  </div>
+</section>
+
+<!-- ============ QUÉ VAS A TENER ============ -->
+<section class="page">
+  <div class="kicker"><svg class="cube"><use href="#cube"/></svg>Antes de empezar</div>
+  <h2>Qué vas a tener</h2>
+  <p class="lede">Una tarjeta para tu panel de Home Assistant que muestra tu sala en 3D. La giras con el dedo, cada luz está en su lugar real y se ve encendida con su color y su brillo del momento. Al tocarla aparece, junto a ella, un panel con los controles que esa lámpara de verdad tiene.</p>
+  <figure class="dark">
+    <img style="width:80%;margin:0 auto" src="img/panel-luz.jpg" alt="La tarjeta 3D con el panel de una lámpara de pie abierto junto a ella y el aviso Deshacer arriba">
+    <figcaption><b>El living genérico con el panel de una lámpara.</b> Brillo, color, temperatura, efectos y «Apagar en…». Arriba a la izquierda, <b>Deshacer</b> por si el cambio no te gustó. Si alguien cambia la luz desde otra app o con la voz, la escena se actualiza sola.</figcaption>
+  </figure>
+  <div class="grid3" style="margin-top:3mm">
+    <div class="card"><h3><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#c2410c" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>En vivo</h3><p>Luces, persianas, puertas, clima y TV se ven como están ahora mismo.</p></div>
+    <div class="card"><h3><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#c2410c" stroke-width="2" stroke-linecap="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3Z"/></svg>Controles reales</h3><p>Solo muestra lo que cada aparato soporta: color, temperatura, efectos.</p></div>
+    <div class="card"><h3><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#c2410c" stroke-width="2" stroke-linecap="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>También en el teléfono</h3><p>Funciona en la app de Home Assistant, en casa o fuera, en español o inglés.</p></div>
+  </div>
+  <h3>Cómo funciona</h3>
+  <p>La tarjeta ya está hecha: la instalas desde el Marketplace de Home Assistant como cualquier tarjeta. Lo que cambia de una casa a otra es <b>la habitación</b> (medidas, puertas, ventanas y muebles) y <b>dónde está cada luz</b>. Las luces las ubicas tú en el editor de la tarjeta, tocando la vista 3D. La habitación puede ser el living genérico que trae la tarjeta o la tuya, que Claude describe a partir de tus fotos.</p>
+  <div class="note teal"><b class="t">Puedes partir sin fotos</b><p>La tarjeta trae un living genérico de 5 × 4 m. Con él pruebas todo en diez minutos y describes tu sala de verdad después, si quieres.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ QUÉ NECESITAS + RECORRIDO ============ -->
+<section class="page">
+  <div class="kicker"><svg class="cube"><use href="#cube"/></svg>Antes de empezar</div>
+  <h2>Qué necesitas</h2>
+  <div class="split">
+    <div>
+      <ul class="tick">
+        <li><b>Home Assistant</b> con un usuario administrador y el <b>Marketplace</b>, la tienda de tarjetas de la comunidad. Sin Marketplace también se puede: hay una instalación manual (etapa 1).</li>
+        <li>Al menos <b>una luz</b> en Home Assistant para ver algo encendido.</li>
+        <li>Para describir tu sala con Claude (etapas 3 y 4): <b>Claude Desktop</b> (Mac o Windows) con acceso a Claude Code, en una sesión <b>local</b>, en tu computador y en la misma red que Home Assistant.</li>
+        <li>Entre <b>6 y 10 fotos</b> de la sala y una cinta para medir (también se puede estimar).</li>
+      </ul>
+    </div>
+    <div class="card" style="background:var(--night);border-color:#2c2e3f;color:var(--night-ink)">
+      <h3 style="color:var(--amber)">Por qué Claude Desktop</h3>
+      <p style="color:#d8d0c2">Mirar unas fotos y convertirlas en medidas, muros y muebles es justo lo que Claude hace bien. Trabaja en una carpeta de tu computador y tiene un <b style="color:#fff">navegador integrado</b> con el que abre tu Home Assistant y te guía en cada formulario. Ves todo lo que hace y puedes tomar el control cuando quieras.</p>
+    </div>
+  </div>
+
+  <h3 style="margin-top:6mm">El recorrido, en seis etapas</h3>
+  <svg viewBox="0 0 640 150" width="100%" style="display:block;margin:2mm 0 2mm" font-family="Figtree, sans-serif">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#c2410c"/></marker></defs>
+    <g font-size="11">
+      <g transform="translate(0,10)"><rect width="96" height="92" rx="12" fill="#c2410c"/><text x="12" y="26" font-family="Bricolage Grotesque" font-weight="800" font-size="22" fill="#fff">1</text><text x="12" y="50" font-weight="700" fill="#fff">Instalar</text><text x="12" y="64" font-weight="700" fill="#fff">la tarjeta</text><text x="12" y="82" fill="#ffd9c4" font-size="9.5">Marketplace</text></g>
+      <g transform="translate(108,10)"><rect width="96" height="92" rx="12" fill="#fffdf9" stroke="#e0d7c9"/><text x="12" y="26" font-family="Bricolage Grotesque" font-weight="800" font-size="22" fill="#c2410c">2</text><text x="12" y="50" font-weight="700" fill="#221f1b">Agregarla</text><text x="12" y="64" font-weight="700" fill="#221f1b">y mirarla</text><text x="12" y="82" fill="#6a645b" font-size="9.5">editor visual</text></g>
+      <g transform="translate(216,10)"><rect width="96" height="92" rx="12" fill="#fffdf9" stroke="#e0d7c9"/><text x="12" y="26" font-family="Bricolage Grotesque" font-weight="800" font-size="22" fill="#c2410c">3</text><text x="12" y="50" font-weight="700" fill="#221f1b">Fotos y</text><text x="12" y="64" font-weight="700" fill="#221f1b">medidas</text><text x="12" y="82" fill="#6a645b" font-size="9.5">opcional</text></g>
+      <g transform="translate(324,10)"><rect width="96" height="92" rx="12" fill="#191a25"/><text x="12" y="26" font-family="Bricolage Grotesque" font-weight="800" font-size="22" fill="#ffb53d">4</text><text x="12" y="50" font-weight="700" fill="#fff7e8">Tu</text><text x="12" y="64" font-weight="700" fill="#fff7e8">habitación</text><text x="12" y="82" fill="#9d978c" font-size="9.5">Claude la escribe</text></g>
+      <g transform="translate(432,10)"><rect width="96" height="92" rx="12" fill="#191a25"/><text x="12" y="26" font-family="Bricolage Grotesque" font-weight="800" font-size="22" fill="#ffb53d">5</text><text x="12" y="50" font-weight="700" fill="#fff7e8">Tus</text><text x="12" y="64" font-weight="700" fill="#fff7e8">luces</text><text x="12" y="82" fill="#9d978c" font-size="9.5">tocar y ubicar</text></g>
+      <g transform="translate(540,10)"><rect width="96" height="92" rx="12" fill="#fffdf9" stroke="#e0d7c9"/><text x="12" y="26" font-family="Bricolage Grotesque" font-weight="800" font-size="22" fill="#c2410c">6</text><text x="12" y="50" font-weight="700" fill="#221f1b">Extras</text><text x="12" y="64" font-weight="700" fill="#221f1b">opcionales</text><text x="12" y="82" fill="#6a645b" font-size="9.5">dispositivos…</text></g>
+      <g stroke="#c2410c" stroke-width="1.6" fill="none" marker-end="url(#ar)"><path d="M97 56h9"/><path d="M205 56h9"/><path d="M313 56h9"/><path d="M421 56h9"/><path d="M529 56h9"/></g>
+      <text x="0" y="126" fill="#6a645b" font-size="9.5">Etapas 1 y 2: la tarjeta funcionando, en minutos. Etapas 3 y 4: tu sala de verdad, con Claude (o sáltalas).</text>
+      <text x="0" y="140" fill="#6a645b" font-size="9.5">Etapa 5: cada luz en su lugar. Etapa 6: persianas, puertas, clima, sensores, temporizador.</text>
+    </g>
+  </svg>
+  <div class="note teal"><b class="t">Y después, el día a día</b><p>La segunda parte de la guía, <b>«Día a día»</b>, explica la barra de tres botones (Escenas, Dispositivos y Vista), los paneles, los gestos sobre las lámparas, los estilos, la vista desde arriba y todo lo que la tarjeta te cuenta de tu sala. No hace falta Claude para eso.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ CÓMO SE TRABAJA EN CLAUDE DESKTOP ============ -->
+<section class="page">
+  <div class="kicker"><svg class="cube"><use href="#cube"/></svg>Antes de empezar</div>
+  <h2>Cómo se trabaja en Claude Desktop</h2>
+  <p class="lede">Tú pides con palabras normales. Claude trabaja en una carpeta de tu computador, donde quedan las fotos y la descripción de tu sala, y usa su navegador integrado para todo lo que pasa dentro de Home Assistant.</p>
+
+  <svg viewBox="0 0 640 230" width="100%" style="display:block;margin:1mm 0 4mm" font-family="Figtree, sans-serif" font-size="11">
+    <defs><marker id="ar2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#c2410c"/></marker></defs>
+    <rect x="0" y="0" width="390" height="230" rx="16" fill="#191a25"/>
+    <text x="18" y="26" font-family="Bricolage Grotesque" font-weight="700" font-size="13" fill="#ffb53d">TU COMPUTADOR · Claude Desktop</text>
+    <rect x="18" y="42" width="170" height="168" rx="10" fill="#252736"/>
+    <text x="32" y="64" font-weight="700" fill="#fff7e8">Conversación (Code)</text>
+    <text x="32" y="84" fill="#c9c2b5" font-size="10">Tú pides, Claude responde,</text>
+    <text x="32" y="98" fill="#c9c2b5" font-size="10">escribe archivos y ejecuta</text>
+    <text x="32" y="112" fill="#c9c2b5" font-size="10">comandos en la carpeta</text>
+    <rect x="32" y="128" width="142" height="66" rx="8" fill="#101119" stroke="#3a3c50"/>
+    <text x="44" y="148" font-family="JetBrains Mono" font-size="9.5" fill="#ffe2ab">mi-sala-3d/</text>
+    <text x="44" y="164" font-family="JetBrains Mono" font-size="9.5" fill="#9d978c">  fotos/  sala.md</text>
+    <text x="44" y="180" font-family="JetBrains Mono" font-size="9.5" fill="#ffb53d">  habitacion.yaml</text>
+    <rect x="202" y="42" width="170" height="168" rx="10" fill="#252736"/>
+    <text x="216" y="64" font-weight="700" fill="#fff7e8">Navegador integrado</text>
+    <text x="216" y="84" fill="#c9c2b5" font-size="10">Panel al lado del chat.</text>
+    <text x="216" y="98" fill="#c9c2b5" font-size="10">Recuerda tu sesión de HA.</text>
+    <text x="216" y="112" fill="#c9c2b5" font-size="10">Cmd/Ctrl + Shift + B</text>
+    <rect x="216" y="128" width="142" height="66" rx="8" fill="#101119" stroke="#3a3c50"/>
+    <circle cx="230" cy="141" r="3" fill="#ff5f57"/><circle cx="240" cy="141" r="3" fill="#febc2e"/><circle cx="250" cy="141" r="3" fill="#28c840"/>
+    <text x="228" y="162" font-size="9.5" fill="#9d978c">homeassistant.local</text>
+    <rect x="228" y="170" width="62" height="14" rx="4" fill="#c2410c"/><text x="236" y="180.5" font-size="8.5" fill="#fff">Marketplace</text>
+    <rect x="456" y="40" width="184" height="170" rx="16" fill="#fffdf9" stroke="#e0d7c9"/>
+    <text x="472" y="64" font-family="Bricolage Grotesque" font-weight="700" font-size="13" fill="#c2410c">HOME ASSISTANT</text>
+    <text x="472" y="86" fill="#221f1b" font-weight="700">Marketplace</text>
+    <text x="472" y="101" font-family="JetBrains Mono" font-size="9" fill="#6b2a0a">ha-plano-3d · Dashboard</text>
+    <text x="472" y="126" fill="#221f1b" font-weight="700">Tarjeta en tu panel</text>
+    <text x="472" y="141" font-family="JetBrains Mono" font-size="9" fill="#6b2a0a">custom:ha-plano-3d-card</text>
+    <text x="472" y="166" fill="#221f1b" font-weight="700">Editor › Habitación</text>
+    <text x="472" y="181" font-family="JetBrains Mono" font-size="9" fill="#6b2a0a">Mi habitación (YAML)</text>
+    <path d="M374 160 C410 160 420 100 452 100" fill="none" stroke="#c2410c" stroke-width="1.8" marker-end="url(#ar2)"/>
+    <text x="423" y="196" text-anchor="middle" fill="#6a645b" font-size="9.5">misma red</text>
+    <text x="423" y="209" text-anchor="middle" fill="#6a645b" font-size="9.5">de casa</text>
+  </svg>
+
+  <h3>Quién hace qué</h3>
+  <table>
+    <thead><tr><th style="width:24mm">Quién</th><th>Qué</th></tr></thead>
+    <tbody>
+      <tr><td><span class="who c">Claude</span></td><td>Describe tu sala a partir de las fotos y la escribe en el formato de la tarjeta. Abre Home Assistant en el navegador integrado, te guía por el Marketplace y los formularios, y te ayuda a escribir extras con tus propias entidades.</td></tr>
+      <tr><td><span class="who t">Tú</span></td><td>Sacas las fotos y mides. Inicias sesión en Home Assistant la primera vez y apruebas los sitios. Confirmas cada instalación y cada «Guardar». Ubicas cada luz tocando la vista. Decides si te gusta.</td></tr>
+    </tbody>
+  </table>
+  <div class="note teal"><b class="t">Tres costumbres que ayudan</b>
+    <ul class="dots" style="margin:0">
+      <li>Trabaja siempre con la carpeta del proyecto abierta en el chat (página siguiente).</li>
+      <li>Deja visible el panel del navegador (<b>Cmd + Shift + B</b> en Mac, <b>Ctrl + Shift + B</b> en Windows) para ver lo que Claude hace en Home Assistant.</li>
+      <li>Si algo no te gusta, dilo con detalle: «el sofá está pegado al muro equivocado» funciona mejor que «está raro».</li>
+    </ul>
+  </div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ABRIR EL PROYECTO ============ -->
+<section class="page">
+  <div class="kicker"><svg class="cube"><use href="#cube"/></svg>Antes de empezar</div>
+  <h2>Abrir el proyecto en Claude Desktop</h2>
+  <p class="lede">Antes de pedir nada, crea una carpeta para el proyecto y ábrela en un chat nuevo. Así Claude trabaja dentro de esa carpeta y todo lo que hace queda guardado en tu computador.</p>
+
+  <div class="appstep"><span class="num">1</span><div>
+    <h3>Crea la carpeta</h3>
+    <p>En Finder (Mac) o en el Explorador de archivos (Windows), crea una carpeta vacía llamada <code style="white-space:nowrap">mi-sala-3d</code>, por ejemplo dentro de Documentos. Ahí van a quedar las fotos y la descripción de tu sala.</p>
+  </div></div>
+
+  <div class="appstep"><span class="num">2</span><div>
+    <h3>Abre un chat nuevo</h3>
+    <p>En la barra de la izquierda de Claude Desktop, toca <b>+ Crear</b>.</p>
+    <div class="appshot" style="width:62mm"><img src="img/desktop-app-crear.png" alt="Barra lateral de Claude Desktop con el botón Crear"><i class="mark" style="left:2%;top:53%;width:96%;height:40%"></i></div>
+  </div></div>
+
+  <div class="appstep"><span class="num">3</span><div>
+    <h3>Elige la carpeta del proyecto</h3>
+    <p>Debajo del cuadro de texto, toca <b>Proyecto o carpeta</b>, elige <code>mi-sala-3d</code> y confirma. El nombre de la carpeta queda escrito en ese lugar: revisa que esté ahí antes de escribir tu primer mensaje.</p>
+    <div class="appshot"><img src="img/desktop-app-carpeta.png" alt="Chat nuevo de Claude Desktop con la opción Proyecto o carpeta"><i class="mark" style="left:18.5%;top:83%;width:18.5%;height:13%"></i></div>
+  </div></div>
+
+  <div class="note teal"><b class="t">Si vuelves otro día</b><p>Abre un chat nuevo y elige la misma carpeta. Claude encuentra ahí las fotos, <code>sala.md</code> y <code>habitacion.yaml</code>, así que puedes seguir desde la etapa en que quedaste. Dile cuál fue la última etapa que terminaste.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ATAJO: DALE LA GUÍA A CLAUDE ============ -->
+<section class="page">
+  <div class="kicker"><svg class="cube"><use href="#cube"/></svg>Antes de empezar</div>
+  <h2>Atajo: dale esta guía a Claude</h2>
+  <p class="lede">En vez de copiar los prompts, pásale este PDF a Claude Desktop y pídele que lo siga contigo, etapa por etapa, mientras tú revisas.</p>
+
+  <p><b>Cómo pasárselo:</b> adjúntalo en el chat o, mejor, cópialo a la carpeta del proyecto (<code style="white-space:nowrap">mi-sala-3d/guia.pdf</code>) y dile «lee guia.pdf». Así Claude puede volver a consultarlo en cualquier momento.</p>
+  <h3>El prompt para empezar</h3>
+  <p>Basta con escribir «sigue esta guía» junto al PDF. O, para dejarlo explícito:</p>
+  <div class="prompt">
+    <div class="tag">Copia esto en Claude · junto con la guía</div>
+    <p>Te paso una guía para instalar una tarjeta 3D de mi sala en Home Assistant. Léela completa y síguela etapa por etapa:</p>
+    <ul>
+      <li>Al empezar cada etapa, dime qué necesitas de mí (fotos, medidas, iniciar sesión, confirmar una instalación).</li>
+      <li>No pases a la siguiente etapa hasta que yo te confirme que la anterior está bien.</li>
+      <li>Los datos entre corchetes de los prompts (medidas, nombres de entidades) son ejemplos: pregúntame los míos.</li>
+      <li>No reinicies Home Assistant ni cambies nada en él sin preguntarme.</li>
+    </ul>
+    <p>Empecemos por la etapa 1.</p>
+  </div>
+
+  <h3>Lo que sigue siendo tuyo</h3>
+  <table>
+    <thead><tr><th style="width:12mm">Etapa</th><th>Qué haces tú</th></tr></thead>
+    <tbody>
+      <tr><td>1 y 2</td><td>Confirmar la descarga en el Marketplace, recargar la página y agregar la tarjeta.</td></tr>
+      <tr><td>3 y 4</td><td>Sacar las fotos, medir y comparar la vista previa con tu sala real.</td></tr>
+      <tr><td>5 y 6</td><td>Tocar en la vista dónde está cada luz, elegir tus dispositivos y guardar.</td></tr>
+    </tbody>
+  </table>
+  <div class="prompt" style="background:#fffdf9;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ember)">
+    <div class="tag" style="color:var(--ember)">Nota para Claude</div>
+    <p style="color:var(--ink)">Cuando la persona te pida seguir esta guía:</p>
+    <ul>
+      <li style="color:var(--ink)">La tarjeta ya existe (<code>custom:ha-plano-3d-card</code>, repositorio github.com/claudiojara/ha-plano-3d): no escribas una tarjeta nueva. Tu trabajo es la habitación en YAML (etapa 4), guiar los pasos en Home Assistant y ayudar con los extras.</li>
+      <li style="color:var(--ink)">Ve etapa por etapa y no avances sin su confirmación. Los datos entre corchetes son ejemplos: pregunta los suyos.</li>
+      <li style="color:var(--ink)">No reinicies Home Assistant ni guardes cambios en él sin preguntarle.</li>
+      <li style="color:var(--ink)">Nunca pidas tokens ni claves en el chat. Para esta guía no hacen falta.</li>
+    </ul>
+    <p style="color:var(--ink);margin-bottom:0">Si te pasan la guía sin ningún pedido, pregunta si quiere seguirla.</p>
+  </div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 1 · MARKETPLACE ============ -->
+<section class="page">
+  <div class="stage"><div class="n">1</div><div class="l"><b class="lab">Etapa 1 · Instalar la tarjeta</b><span>Desde el Marketplace de Home Assistant</span></div></div>
+  <h2>Instalar desde el Marketplace</h2>
+  <p class="lede">El <b>Marketplace</b> es la tienda de Home Assistant para tarjetas e integraciones de la comunidad (antes se llamaba HACS). Instala la tarjeta, la registra en tu panel y te avisa cuando hay una versión nueva.</p>
+  <table>
+    <thead><tr><th style="width:8mm">#</th><th style="width:22mm">Quién</th><th>Paso</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><span class="who c">Claude</span></td><td>Abre el <b>Marketplace</b> en el navegador integrado. En el menú <b>⋮</b> elige <b>Repositorios personalizados</b>.</td></tr>
+      <tr><td>2</td><td><span class="who c">Claude</span></td><td>Escribe la dirección <code>https://github.com/claudiojara/ha-plano-3d</code> y elige la categoría <b>Dashboard</b>. Agrega el repositorio.</td></tr>
+      <tr><td>3</td><td><span class="who c">Claude</span></td><td>Busca <b>Plano 3D</b> en el Marketplace y abre su ficha. Te muestra el botón <b>Descargar</b>.</td></tr>
+      <tr><td>4</td><td><span class="who t">Tú</span></td><td>Confirmas la descarga. El Marketplace deja el archivo en su lugar y lo agrega como recurso del panel: no hay que subir nada ni reiniciar.</td></tr>
+      <tr><td>5</td><td><span class="who t">Tú</span></td><td>Recargas la página de Home Assistant (en la app del teléfono: ciérrala y ábrela).</td></tr>
+    </tbody>
+  </table>
+  <div class="prompt">
+    <div class="tag">Copia esto en Claude · etapa 1</div>
+    <p>Ayúdame a instalar la tarjeta Plano 3D en mi Home Assistant con el navegador integrado: <em>http://homeassistant.local:8123</em> [cambia por tu dirección].</p>
+    <ul>
+      <li>En el Marketplace (antes HACS), agrega el repositorio personalizado https://github.com/claudiojara/ha-plano-3d con la categoría Dashboard.</li>
+      <li>Abre la ficha de Plano 3D y muéstrame el botón Descargar; yo confirmo.</li>
+      <li>No reinicies Home Assistant ni cambies nada más sin preguntarme.</li>
+    </ul>
+  </div>
+  <h3>Cuando sale una versión nueva</h3>
+  <p>El Marketplace muestra la actualización junto a las demás de Home Assistant. Actualízala ahí y recarga la página. Si el teléfono sigue mostrando la versión anterior, cierra la app por completo y ábrela de nuevo.</p>
+  <div class="note"><b class="t">¿No tienes el Marketplace?</b><p>Instálalo siguiendo su guía oficial o usa la instalación manual de la página siguiente. Las dos terminan igual: la tarjeta <b>Plano 3D</b> aparece en «Agregar tarjeta».</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 1 · MANUAL ============ -->
+<section class="page">
+  <div class="stage"><div class="n">1</div><div class="l"><b class="lab">Etapa 1 · Otra forma de instalar</b><span>Un archivo desde Releases</span></div></div>
+  <h2>Instalación manual</h2>
+  <p class="lede">Sin Marketplace, la tarjeta es un solo archivo, <code>ha-plano-3d-card.js</code>. Home Assistant lo sirve si está en la carpeta <code>/config/www</code>, que en la web se llama <code>/local/</code>.</p>
+  <table>
+    <thead><tr><th style="width:8mm">#</th><th style="width:22mm">Quién</th><th>Paso</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><span class="who t">Tú</span></td><td>Descargas <code>ha-plano-3d-card.js</code> de la última versión en <b>github.com/claudiojara/ha-plano-3d/releases</b> y lo guardas en la carpeta del proyecto.</td></tr>
+      <tr><td>2</td><td><span class="who c">Claude</span></td><td>Abre el complemento <b>File editor</b> en el navegador integrado y va a <code>/config/www</code>. Si la carpeta no existe, la crea y te avisa que Home Assistant necesita <b>reiniciarse una vez</b>. El reinicio lo decides tú, en un momento tranquilo: durante uno o dos minutos se detienen las automatizaciones.</td></tr>
+      <tr><td>3</td><td><span class="who t">Tú</span></td><td>Tocas el botón de <b>subir archivo</b> de File editor y eliges <code>ha-plano-3d-card.js</code>. Es una ventana del sistema y Claude no puede manejarla.</td></tr>
+      <tr><td>4</td><td><span class="who c">Claude</span></td><td>Va a <b>Ajustes → Paneles → ⋮ → Recursos</b> y agrega <code>/local/ha-plano-3d-card.js?v=1</code> como <b>Módulo JavaScript</b>. Si no aparece «Recursos», activa el <b>Modo avanzado</b> en tu perfil.</td></tr>
+      <tr><td>5</td><td><span class="who t">Tú</span></td><td>Recargas la página de Home Assistant (en la app: ciérrala y ábrela).</td></tr>
+    </tbody>
+  </table>
+  <h3>Cada versión nueva: el truco de <code>?v=</code></h3>
+  <svg viewBox="0 0 640 100" width="100%" style="display:block;margin:2mm 0 4mm" font-family="Figtree, sans-serif" font-size="11">
+    <defs><marker id="ar3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#c2410c"/></marker></defs>
+    <g>
+      <rect x="0" y="10" width="180" height="80" rx="12" fill="#fffdf9" stroke="#e0d7c9"/>
+      <text x="16" y="36" font-weight="700" fill="#221f1b">1 · Descargar</text>
+      <text x="16" y="56" fill="#6a645b" font-size="10">la versión nueva de</text>
+      <text x="16" y="72" font-family="JetBrains Mono" font-size="9.5" fill="#6b2a0a">ha-plano-3d-card.js</text>
+      <rect x="230" y="10" width="180" height="80" rx="12" fill="#fffdf9" stroke="#e0d7c9"/>
+      <text x="246" y="36" font-weight="700" fill="#221f1b">2 · Subir encima</text>
+      <text x="246" y="56" fill="#6a645b" font-size="10">mismo nombre, en</text>
+      <text x="246" y="72" font-family="JetBrains Mono" font-size="9.5" fill="#6b2a0a">/config/www</text>
+      <rect x="460" y="10" width="180" height="80" rx="12" fill="#191a25"/>
+      <text x="476" y="36" font-weight="700" fill="#fff7e8">3 · Subir el número</text>
+      <text x="476" y="56" font-family="JetBrains Mono" font-size="9" fill="#9d978c">…3d-card.js?v=1</text>
+      <text x="476" y="74" font-family="JetBrains Mono" font-size="9" fill="#ffb53d">…3d-card.js?v=2</text>
+      <path d="M182 50h44M412 50h44" stroke="#c2410c" stroke-width="1.8" marker-end="url(#ar3)"/>
+    </g>
+  </svg>
+  <p>El archivo cambia pero su nombre no, y la app de Home Assistant puede seguir usando la copia anterior. Cambiar el número del final del recurso la obliga a cargar la nueva. Con el Marketplace esto no hace falta.</p>
+  <div class="note ember"><b class="t">¿Por qué no se pega el código?</b><p>El archivo pesa casi 1 MB porque trae dentro todo el motor 3D. Pegarlo en el editor del navegador es lento y se corta. Subirlo como archivo toma segundos y siempre queda completo.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 2 · AGREGAR ============ -->
+<section class="page">
+  <div class="stage"><div class="n">2</div><div class="l"><b class="lab">Etapa 2 · Agregar la tarjeta</b><span>Funcionando con el living genérico</span></div></div>
+  <h2>Agrega la tarjeta y mírala</h2>
+  <p class="lede">Antes de describir tu sala, comprueba que todo funciona. La tarjeta trae un living genérico de 5 × 4 m con TV, sofá, puerta y ventana. Agrégala a un panel y pon dos o tres luces.</p>
+  <ol class="steps">
+    <li>Abre tu panel, toca <b>Editar</b> (el lápiz) y luego <b>Agregar tarjeta</b>. Busca <b>Plano 3D</b>. Si no aparece, elige <b>Manual</b> y escribe <code>type: custom:ha-plano-3d-card</code>.</li>
+    <li>Se abre el <b>editor visual</b> con la vista previa al lado. En <b>Habitación</b> deja <b>Living genérico</b>. Mientras no hay luces, la tarjeta te lo dice.</li>
+    <li>En <b>Luces › Agregar una luz</b>, elige una de tus luces. En la etapa 5 la ubicas en su lugar con <b>Ubicar</b>.</li>
+    <li>Toca <b>Guardar</b>. Ya tienes la tarjeta en tu panel, con esa luz en vivo.</li>
+  </ol>
+  <figure class="dark"><img style="max-height:96mm;object-fit:cover;object-position:top" src="img/editor.jpg" alt="El editor visual de la tarjeta, con la vista previa del living genérico a la izquierda y las secciones plegables a la derecha"><figcaption><b>El editor visual.</b> A la izquierda, la vista previa; a la derecha, las secciones plegables: Habitación, Luces, TV, Dispositivos, Sensores, Escenas, Menús y Opciones. En Home Assistant los campos se ven con su estilo propio.</figcaption></figure>
+  <div class="note teal"><b class="t">Puedes quedarte aquí</b><p>Si tu sala se parece a un living rectangular, quizá te baste con el genérico: ubica tus luces (etapa 5) y listo. Las etapas 3 y 4 sirven para que el 3D sea tu sala de verdad.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 2 · EDITOR VISUAL ============ -->
+<section class="page">
+  <div class="stage"><div class="n">2</div><div class="l"><b class="lab">Etapa 2 · El editor visual</b><span>Todo se elige con el mouse; nada se guarda hasta «Guardar»</span></div></div>
+  <h2>Qué hay en cada sección</h2>
+  <p class="lede">Cada sección se abre y se cierra con un toque. Lo que cambias se ve al instante en la vista previa, así que puedes probar sin miedo.</p>
+  <table>
+    <thead><tr><th style="width:30mm">Sección</th><th>Para qué sirve</th></tr></thead>
+    <tbody>
+      <tr><td><b>Habitación</b></td><td><b>Living genérico</b> o <b>Mi habitación</b>: tu sala escrita en texto (etapa 4). Si algo no calza, abajo dice qué revisar.</td></tr>
+      <tr><td><b>Luces</b></td><td>Una fila por luz con su nombre, su tipo y <b>Ubicar</b>. Al tocar la fila: la entidad, el tipo de lámpara, qué hace tocarla, la posición en metros y <b>Quitar</b>. <b>Agregar una luz</b> suma otra.</td></tr>
+      <tr><td><b>TV</b></td><td>Tu TV real (lo que está viendo aparece en la TV 3D), una cámara para verla en la TV 3D y las luces que siguen sus colores.</td></tr>
+      <tr><td><b>Dispositivos</b></td><td>Persianas y cortinas, puertas y ventanas, clima (aire o estufa) e interruptores o ventiladores. Cada uno con su <b>Ubicación</b>: una ventana, una puerta, un mueble o un punto. También <b>Agregar una cortina solo en el 3D</b>, para una cortina de tela sin motor.</td></tr>
+      <tr><td><b>Sensores</b></td><td>Cuántos sensores de presencia y lecturas tienes. Se escriben en el editor de código (Claude te ayuda, etapa 6).</td></tr>
+      <tr><td><b>Escenas</b></td><td>El <b>área</b> de Home Assistant: el menú Escenas muestra solas sus escenas. <b>Personalizar</b> las vuelve una lista propia, con nombre, icono, orden y transición.</td></tr>
+      <tr><td><b>Menús</b></td><td>Qué partes de los menús se ofrecen (por ejemplo, sin Simulación), qué hace tocar una lámpara (abrir sus controles o encender y apagar) y dónde se abre el panel (junto a lo que tocaste o al costado).</td></tr>
+      <tr><td><b>Opciones</b></td><td>Título y alto, el <b>estilo</b> (Normal, Plano técnico, Plano de noche), la <b>vista inicial</b> (3D o desde arriba), el clima en las ventanas, la luz del sol y la orientación del plano, el <b>temporizador</b> y <b>Lo lúdico</b>.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><b class="t">El editor de código sigue ahí</b><p>Abajo del editor, <b>Mostrar editor de código</b> deja ver la configuración como texto. Sirve para pegar lo que Claude te prepare (lecturas, sensores de presencia, mascotas). El editor visual no borra lo que no muestra.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 3 · FOTOS ============ -->
+<section class="page">
+  <div class="stage"><div class="n">3</div><div class="l"><b class="lab">Etapa 3 · Fotos y medidas</b><span>Lo que Claude necesita ver de tu sala</span></div></div>
+  <h2>Fotografía tu sala para que Claude la entienda</h2>
+  <p class="lede">Claude reconstruye la sala a partir de las fotos. No necesita fotos bonitas: necesita ver las paredes, las esquinas, las puertas, las ventanas y los muebles grandes.</p>
+  <div class="grid2">
+    <div>
+      <h3 style="margin-top:0">Qué fotos sacar</h3>
+      <ol class="steps">
+        <li>Una foto <b>desde cada esquina</b> hacia la esquina opuesta, con el modo gran angular (0,5×) del teléfono.</li>
+        <li>Una foto <b>de frente a cada pared</b>, con el piso y el techo dentro del cuadro.</li>
+        <li>Un primer plano de cada luz inteligente, para saber qué tipo es (de pie, aplique, tira, techo).</li>
+        <li>De día y con buena luz.</li>
+      </ol>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Qué medir</h3>
+      <ul class="dots">
+        <li>Largo y ancho de la sala, y alto del techo.</li>
+        <li>Ancho de puertas y ventanas, y a qué distancia de la esquina están.</li>
+        <li>Tamaño de los muebles grandes: mueble de la TV, mesa, sofá.</li>
+        <li>Hacia dónde mira la pared de la TV (norte, este…): sirve para el sol por la ventana.</li>
+      </ul>
+      <div class="note"><b class="t">Si no tienes cinta</b><p>Claude puede estimar las medidas comparando con objetos de tamaño conocido: una puerta mide ~2 m de alto y ~80 cm de ancho, un enchufe está a ~30 cm del piso. Para el 3D suele bastar.</p></div>
+    </div>
+  </div>
+  <div class="prompt">
+    <div class="tag">Copia esto en Claude · etapa 3</div>
+    <p>Quiero describir mi sala para la tarjeta Plano 3D (ha-plano-3d) de Home Assistant. Te adjunto fotos.</p>
+    <ul>
+      <li>Describe la sala: forma, muros, puertas, ventanas (y si son correderas) y muebles grandes.</li>
+      <li>Usa estas coordenadas en metros: <em>x de oeste a este, y de norte a sur, z hacia arriba</em>, con el origen en la esquina noroeste del piso. El muro norte (y = 0) es el de la TV, si la hay.</li>
+      <li>Mis medidas: largo <em>5,0 m</em>, ancho <em>4,0 m</em>, alto <em>2,4 m</em>. [Cambia por las tuyas]</li>
+      <li>Guarda todo en <em>sala.md</em> dentro de esta carpeta y dime qué dudas tienes antes de seguir.</li>
+    </ul>
+  </div>
+  <p style="font-size:9.4pt;color:var(--muted)"><b style="color:var(--ink)">Qué esperar:</b> Claude te va a preguntar cosas («¿la puerta del pasillo está en el muro norte o en el oeste?»). Respóndelas: cada respuesta mejora la habitación de la etapa 4. Guarda las fotos en una carpeta <code>fotos/</code> del proyecto para poder repetir más adelante.</p>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 4 · TU HABITACIÓN ============ -->
+<section class="page">
+  <div class="stage"><div class="n">4</div><div class="l"><b class="lab">Etapa 4 · Tu habitación</b><span>Claude la escribe; tú la revisas en la vista previa</span></div></div>
+  <h2>De las fotos a la tarjeta</h2>
+  <p class="lede">La tarjeta entiende una descripción de la habitación escrita en YAML: medidas, aberturas de cada muro y muebles como cajas. Claude la escribe a partir de <code>sala.md</code>, y tú la pegas en el editor, que la dibuja al instante.</p>
+  <div class="prompt">
+    <div class="tag">Copia esto en Claude · etapa 4</div>
+    <p>Con sala.md, escribe la habitación para la tarjeta Plano 3D en <em>habitacion.yaml</em>, siguiendo la página «El formato de la habitación» de la guía.</p>
+    <ul>
+      <li>Muros con sus puertas y ventanas; los muebles grandes como una o varias cajas, con su terminación (sofa, wood, tv, rug…) y nombres simples («sofá», «mueble TV»).</li>
+      <li>Si hay TV en el muro norte, agrega <em>tv</em> con el centro y el tamaño de la pantalla. Agrega <em>table</em>, <em>sofa</em> y <em>views</em> si corresponden.</li>
+      <li>Revisa que todo quede dentro de las medidas de la sala y explícame en dos líneas qué incluiste.</li>
+    </ul>
+  </div>
+  <ol class="steps">
+    <li>Abre el editor de la tarjeta (panel → Editar → la tarjeta → <b>Editar</b>). En <b>Habitación</b> elige <b>Mi habitación (medidas propias)</b>.</li>
+    <li>Aparece un cuadro de texto con el living genérico como ejemplo. Borra su contenido y pega el de <code>habitacion.yaml</code>. La vista previa cambia de inmediato. Si algo no calza, debajo aparece qué revisar.</li>
+    <li>Gira la vista previa y compárala con tus fotos. Pídele a Claude las correcciones con frases concretas: «la ventana está 50 cm más a la derecha», «el sofá mira hacia la TV». Dos o tres vueltas son normales.</li>
+    <li>Toca <b>Guardar</b>.</li>
+  </ol>
+  <figure class="dark"><img style="max-height:72mm;object-fit:cover;object-position:top" src="img/editor-mi-habitacion.jpg" alt="Editor de la tarjeta con «Mi habitación» y su texto, y la vista previa de esa habitación"><figcaption><b>«Mi habitación» en el editor.</b> A la derecha, la habitación como texto; a la izquierda, la vista previa. Nada se guarda hasta que tocas Guardar.</figcaption></figure>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 4 · FORMATO ============ -->
+<section class="page">
+  <div class="stage"><div class="n">4</div><div class="l"><b class="lab">Etapa 4 · El formato de la habitación</b><span>Para que Claude lo escriba bien (y tú lo entiendas)</span></div></div>
+  <h2>El formato de la habitación</h2>
+  <p class="lede">Todo va en metros. <b>x</b> crece hacia el este, <b>y</b> hacia el sur y <b>z</b> hacia arriba; el origen es la esquina noroeste del piso. Una caja es <code>[x0, x1, y0, y1, z0, z1]</code>: dónde empieza y dónde termina en cada eje.</p>
+<pre class="code">size: [4.5, 3.8, 2.4]                 <span class="c"># largo (x), ancho (y), alto (z)</span>
+walls:                                <span class="c"># aberturas: desde/hasta a lo largo del muro</span>
+  south: [{ from: 0.3, to: 1.2, type: door }]
+  east: [{ from: 1.0, to: 2.8, type: window, bottom: 0.9, top: 2.1 }]
+opens: { window: slide }              <span class="c"># opcional: ventanas correderas</span>
+furniture:                            <span class="c"># muebles como cajas [x0, x1, y0, y1, z0, z1]</span>
+  - name: sofá
+    finish: sofa
+    shadow: whole
+    boxes: [[1.2, 3.4, 3.0, 3.8, 0, 0.42], [1.2, 3.4, 3.6, 3.8, 0.42, 0.85]]
+  - { name: mueble TV, finish: wood, box: [1.4, 3.2, 0, 0.45, 0, 0.5] }
+  - { name: TV, finish: tv, box: [1.6, 3.0, 0, 0.05, 0.9, 1.7] }
+tv: { center: [2.3, 0.053, 1.3], width: 1.35, height: 0.76 }   <span class="c"># muro norte</span>
+table: [2.3, 2.0, 0.4]                <span class="c"># juegos de mesa y decoración</span>
+sofa: { reader: [1.9, 3.3, 0.42], phone: [2.9, 3.3, 0.42] }
+views: [{ name: TV, position: [2.3, 4.2, 2.3], target: [2.3, 0.3, 1.0] }]</pre>
+  <table>
+    <thead><tr><th style="width:34mm">Clave</th><th>Qué es</th></tr></thead>
+    <tbody>
+      <tr><td><code>walls</code></td><td>Muros <code>north</code>, <code>south</code>, <code>east</code>, <code>west</code>. Cada abertura va <code>from</code>/<code>to</code> a lo largo del muro (norte y sur se miden en x; este y oeste, en y). Tipos: <code>door</code>, <code>passage</code>, <code>window</code>, <code>glass</code>.</td></tr>
+      <tr><td><code>opens</code></td><td>Opcional: cómo se abren las ventanas y puertas de la sala, <code>swing</code> (batiente, por defecto) o <code>slide</code> (corredera).</td></tr>
+      <tr><td><code>finish</code></td><td>wood, oak, walnut, dark, white, light, sofa, rug, metal, alu, tv, plant, bloom, water, plate.</td></tr>
+      <tr><td><code>shadow</code></td><td>Opcional en cada mueble: <code>whole</code> deja una sombra suave bajo todo el mueble; <code>cluster</code>, una bajo cada grupo de cajas que se tocan (varias sillas).</td></tr>
+      <tr><td><code>tv</code>, <code>table</code>, <code>sofa</code>, <code>mug</code>, <code>pumpkin</code>, <code>pets</code></td><td>Opcionales. Cada uno activa un extra: programas en la TV, juegos de mesa y decoración de temporada sobre la mesa, alguien leyendo en el sofá, la taza, la calabaza, las mascotas (un camino de puntos [x, y] desde la puerta).</td></tr>
+      <tr><td><code>views</code></td><td>Botones de vista: dónde se pone la cámara (<code>position</code>) y hacia dónde mira (<code>target</code>).</td></tr>
+      <tr><td><code>printer</code>, <code>shelf</code>, <code>photos</code>, <code>camera</code></td><td>Avanzados: impresora 3D, librero de juegos, fotos y cámara inicial. Un ejemplo completo está en el repositorio, en <code>docs/examples/example-home.yaml</code>.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><b class="t">Lo que no tenga tu sala, no aparece</b><p>Sin <code>table</code> no hay juegos de mesa ni decoración; sin <code>tv</code>, no hay programas en la TV; sin ventanas, no hay sol ni lluvia en el vidrio.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 5 · TUS LUCES ============ -->
+<section class="page">
+  <div class="stage"><div class="n">5</div><div class="l"><b class="lab">Etapa 5 · Tus luces</b><span>Tocar la vista donde está cada una</span></div></div>
+  <h2>Ubica cada luz con un toque</h2>
+  <p class="lede">En el editor de la tarjeta, cada luz tiene un botón <b>Ubicar</b>. Lo tocas, tocas en la vista previa el punto donde está esa luz en tu sala, y la posición se llena sola.</p>
+  <ol class="steps">
+    <li>En <b>Luces › Agregar una luz</b>, elige cada luz inteligente de la sala. Toca su fila y elige su <b>tipo</b>: aplique de pared, lámpara de techo, de pie, de mesa, tira o barra LED…</li>
+    <li>Toca <b>Ubicar</b> en una luz. En la vista previa aparece «Toca donde está…».</li>
+    <li>Gira la vista si hace falta y toca el lugar: un muro para un aplique, el techo para una lámpara de techo, el piso junto al sofá para una de pie, la mesita para una de mesa.</li>
+    <li>Repite con cada luz y toca <b>Guardar</b>.</li>
+  </ol>
+  <figure class="dark"><img style="max-height:80mm;object-fit:cover;object-position:top" src="img/editor-ubicar.jpg" alt="Editor de la tarjeta con la lámpara de pie en modo Ubicar y el aviso en la vista previa"><figcaption><b>Ubicar.</b> La luz que estás ubicando se marca en naranjo y la vista previa pide el toque. <b>Cancelar</b> lo deja como estaba.</figcaption></figure>
+  <div class="grid2">
+    <div class="card"><h3>Cómo decide la altura</h3><p>En un muro, la luz queda donde tocaste, pegada al muro. En el piso, a la altura típica de su tipo: una lámpara de pie a 1,5 m, una barra a 0,85 m. En el techo, colgando. Sobre un mueble, encima de él. Un aplique siempre va al muro más cercano.</p></div>
+    <div class="card"><h3>Ajustar a mano</h3><p>Al abrir la fila de una luz están <b>x</b>, <b>y</b> y <b>z</b> en metros. Si un aplique está a 2,1 m y no a 2,0 m, cámbialo ahí. El origen es la esquina noroeste del piso, como en la etapa 4.</p></div>
+  </div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 6 · EXTRAS ============ -->
+<section class="page">
+  <div class="stage"><div class="n">6</div><div class="l"><b class="lab">Etapa 6 · Extras</b><span>Lo que se puede sumar, cuando quieras</span></div></div>
+  <h2>Cuando la base funciona, crece</h2>
+  <p class="lede">Todo es opcional: lo que no configures no aparece. Casi todo se elige en el editor visual; lo demás, Claude te lo escribe con tus entidades para pegarlo en el editor de código.</p>
+  <table>
+    <thead><tr><th style="width:36mm">Extra</th><th>Qué hace · dónde se elige · qué pedirle a Claude</th></tr></thead>
+    <tbody>
+      <tr><td><b>Persianas y cortinas</b></td><td>Bajan o se cierran en su ventana y tapan la luz del sol. <b>Dispositivos</b>, eligiendo la ventana. Una cortina de tela sin motor: <b>Agregar una cortina solo en el 3D</b>.</td></tr>
+      <tr><td><b>Puertas y ventanas</b></td><td>Con un sensor de apertura se ven abiertas (batientes o correderas, incluso entreabiertas) y su panel dice desde cuándo. <b>Dispositivos</b>, eligiendo la puerta o la ventana.</td></tr>
+      <tr><td><b>Clima</b></td><td>El aire acondicionado o la estufa, con un halo del color de su modo y su panel de temperatura. <b>Dispositivos</b>, en un punto o sobre un mueble.</td></tr>
+      <tr><td><b>Enchufes y ventiladores</b></td><td>Se encienden con un toque; el ventilador gira un rato al encenderse. <b>Dispositivos</b>.</td></tr>
+      <tr><td><b>TV real</b></td><td>La TV 3D muestra lo que ve tu TV y al tocarla se abren sus controles (y una cruceta en TVs LG webOS). <b>TV</b>.</td></tr>
+      <tr><td><b>Sol y clima</b></td><td>De día, una mancha de sol entra por cada ventana según la hora; con tu entidad del tiempo, lluvia, nieve o niebla en el vidrio. <b>Opciones</b>. Si la pared «north» del plano no mira al norte, pon su orientación.</td></tr>
+      <tr><td><b>Lecturas</b></td><td>Temperatura, humedad o luz en una tira abajo de la sala; al tocarla, las últimas 24 h. «Agrega una lectura de <i>[sensor.temperatura_sala]</i> llamada Sala, ubicada junto al sofá.»</td></tr>
+      <tr><td><b>Consumo</b></td><td>Cuánto gasta cada aparato con sensor de potencia. «Agrega a <i>[light.lampara_pie]</i> su sensor de potencia <i>[sensor.lampara_pie_power]</i>.»</td></tr>
+      <tr><td><b>Presencia</b></td><td>Las zonas ocupadas se iluminan en el piso. «Agrega mi sensor de presencia <i>[entidad]</i> con sus zonas.»</td></tr>
+      <tr><td><b>Escenas</b></td><td>Tus escenas en el menú Escenas: el área en <b>Escenas</b> o una lista propia con <b>Personalizar</b>.</td></tr>
+      <tr><td><b>Temporizador</b></td><td>«Apagar en 15 / 30 / 60 min» en los paneles. Necesita un script de Home Assistant: página siguiente.</td></tr>
+      <tr><td><b>Lo lúdico</b></td><td>Mascotas que viven en la sala, decoración según la fecha, una ruleta y el Modo vivo. <b>Opciones › Lo lúdico</b>.</td></tr>
+    </tbody>
+  </table>
+  <div class="note teal"><b class="t">Antes de cambiar algo</b><p>Pídele a Claude que te muestre el cambio y pruébalo en la vista previa del editor antes de guardar. Lo que mueve luces reales por su cuenta, como «que las luces sigan a la TV», viene apagado: lo enciendes tú desde el menú.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ ETAPA 6 · TEMPORIZADOR ============ -->
+<section class="page">
+  <div class="stage"><div class="n">6</div><div class="l"><b class="lab">Etapa 6 · Temporizador</b><span>«Apagar en 15 / 30 / 60 min», hecho por Home Assistant</span></div></div>
+  <h2>El script del temporizador</h2>
+  <p class="lede">La espera la hace un script de Home Assistant, no el navegador: la luz se apaga a la hora aunque cierres la app. Se crea una sola vez y sirve para luces, la TV, enchufes y ventiladores.</p>
+  <ol class="steps small">
+    <li>En Home Assistant: <b>Ajustes › Automatizaciones y escenas › Scripts › Crear script</b>, luego <b>⋮ › Editar en YAML</b>.</li>
+    <li>Borra lo que haya y pega el texto de abajo. Guárdalo; si te pide un nombre, deja el que trae.</li>
+    <li>En el editor de la tarjeta: <b>Opciones › Temporizador</b>, elige ese script y toca <b>Guardar</b>.</li>
+  </ol>
+<pre class="code">alias: Plano 3D · apagar en N minutos
+icon: mdi:timer-outline
+mode: parallel
+max: 20
+fields:
+  entity_id:
+    name: Entidad
+    required: true
+    selector:
+      entity: {}
+  minutes:
+    name: Minutos
+    required: true
+    selector:
+      number:
+        min: 0
+        max: 1440
+        unit_of_measurement: min
+sequence:
+  - event: plano_3d_timer_cancel             <span class="c"># termina el temporizador anterior</span>
+    event_data:
+      entity_id: "{{ entity_id }}"
+  - condition: template                      <span class="c"># minutes: 0 solo cancelaba</span>
+    value_template: "{{ (minutes | int(0)) > 0 }}"
+  - wait_for_trigger:                        <span class="c"># los minutos, o una cancelación,</span>
+      - trigger: event                       <span class="c"># o que se apague por otro lado</span>
+        event_type: plano_3d_timer_cancel
+        event_data:
+          entity_id: "{{ entity_id }}"
+      - trigger: template
+        value_template: "{{ states(entity_id) in ['off', 'standby', 'unavailable'] }}"
+    timeout:
+      minutes: "{{ minutes | int(0) }}"
+    continue_on_timeout: true
+  - if:                                      <span class="c"># se cumplió el tiempo: apagar</span>
+      - condition: template
+        value_template: "{{ wait.trigger is none }}"
+    then:
+      - action: homeassistant.turn_off
+        target:
+          entity_id: "{{ entity_id }}"</pre>
+  <p class="small" style="margin:0"><b>O pídeselo a Claude:</b> «Crea en mi Home Assistant el script del temporizador de la tarjeta Plano 3D (está en la guía y en docs/examples/timer-script.yaml del repositorio) y ponlo en Opciones › Temporizador. Muéstrame antes de guardar.»</p>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ DÍA A DÍA · BARRA Y MENÚS ============ -->
+<section class="page">
+  <div class="stage day"><div class="n">◆</div><div class="l"><b class="lab">Día a día · La barra</b><span>Tres botones, cada uno con su menú</span></div></div>
+  <h2>Escenas, Dispositivos y Vista</h2>
+  <p class="lede">En el computador la barra va arriba a la derecha; en el teléfono, abajo, y sus menús suben como una hoja que puedes estirar con el asa. El botón del menú abierto queda resaltado. Gira la sala arrastrando, acércala con la rueda o pellizcando.</p>
+  <div class="grid2">
+    <figure class="dark" style="margin-top:0"><img class="crop" style="object-position:100% 0" src="img/menu-escenas.jpg" alt="Menú Escenas abierto con las escenas del área"><figcaption><b>Escenas.</b> Pestaña <b>Luces</b>: tus escenas y programas (los que cambian luces reales), con <b>En curso</b> y <b>Detener</b>. Pestaña <b>3D</b>: lo que solo cambia el dibujo, como el Modo vivo o la lluvia en la ventana.</figcaption></figure>
+    <figure class="dark" style="margin-top:0"><img class="crop" style="object-position:100% 0" src="img/menu-dispositivos.jpg" alt="Menú Dispositivos con luces, persianas, puertas, clima e interruptores"><figcaption><b>Dispositivos</b> (o <b>Luces</b>, si solo tienes luces). Cada cosa con su estado; un toque abre su panel. <b>Mostrar en la vista</b> enseña todos los marcadores; <b>Seleccionar varias</b>, el control de grupo.</figcaption></figure>
+  </div>
+  <div class="side" style="margin-top:2mm">
+    <figure class="dark" style="margin:0"><img src="img/menu-vista.jpg" alt="Menú Vista con Cámara, Mostrar, Aspecto y Avanzado"><figcaption><b>Vista.</b> <b>Cámara</b>: 3D o desde arriba, las vistas guardadas, Centrar y la órbita automática. <b>Mostrar</b>: lecturas, consumo, temperatura. <b>Aspecto</b>: día o noche y el estilo. <b>Avanzado</b>: Modo ahorro, Repetir el día, Simulación.</figcaption></figure>
+    <figure class="dark" style="margin:0"><img src="img/telefono.jpg" alt="La tarjeta en un teléfono con la barra abajo y el menú Dispositivos como hoja"><figcaption><b>En el teléfono</b>, la barra va abajo y la sala se corre para que se vea sobre la hoja.</figcaption></figure>
+  </div>
+  <p class="small" style="margin-top:2mm">Lo que eliges en Vista (día o noche, estilo, lecturas) se recuerda en cada navegador: tu teléfono y el computador pueden verse distintos.</p>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ DÍA A DÍA · PANELES ============ -->
+<section class="page">
+  <div class="stage day"><div class="n">◆</div><div class="l"><b class="lab">Día a día · Los paneles</b><span>Lo que se abre al tocar algo</span></div></div>
+  <h2>Un panel para cada cosa</h2>
+  <p class="lede">Toca una lámpara, la TV, una persiana, una puerta, el aire o una lectura y se abre su panel, junto a lo que tocaste (en el teléfono, como una hoja abajo). Se cierra con la ×, tocando fuera de él en la sala o con Escape.</p>
+  <div class="grid2">
+    <div>
+      <h3 style="margin-top:0">Todos tienen la misma cabecera</h3>
+      <ul class="dots small">
+        <li>Un icono del color de lo que controla, el nombre y el estado: «Encendida · 65 % · hace 25 min».</li>
+        <li>Un botón que abre la <b>ficha de Home Assistant</b> de esa cosa (historial, ajustes).</li>
+      </ul>
+      <h3>Deshacer</h3>
+      <p class="small">Después de una escena o de un cambio en un panel aparece <b>Deshacer</b> por 5 segundos, arriba. Lo devuelve todo a como estaba justo antes. En el computador también funciona <span class="key">Ctrl</span> + <span class="key">Z</span> (<span class="key">⌘</span> + <span class="key">Z</span> en Mac).</p>
+      <h3>Apagar en 15 / 30 / 60 min</h3>
+      <p class="small">Con el script del temporizador (etapa 6), las luces, la TV, los enchufes y los ventiladores encendidos ofrecen apagarse solos. El panel dice <b>Se apaga a las 22:45</b> y deja <b>Cancelar</b>.</p>
+    </div>
+    <figure class="dark" style="margin:0"><img class="crop" style="object-position:100% 100%" src="img/lectura-historial.jpg" alt="Panel de una lectura con los gráficos de temperatura y humedad de las últimas 24 horas"><figcaption><b>Historial.</b> El panel de una lectura dibuja las últimas 24 h de cada sensor, con mínimo y máximo. El de una puerta o ventana dice cuándo se abrió por última vez.</figcaption></figure>
+  </div>
+  <h3>Qué trae cada panel</h3>
+  <table class="small">
+    <tbody>
+      <tr><td style="width:36mm"><b>Lámpara</b></td><td>Encender, brillo, color, temperatura de color y efectos, solo si la lámpara los tiene. Una tira WLED muestra sus LED en vivo o su efecto simulado.</td></tr>
+      <tr><td><b>TV</b></td><td>Encendido, reproducir y pausa, volumen, entrada y, en LG webOS, una cruceta. En <b>Pantalla 3D</b>, programas que solo se ven en la tarjeta (chimenea, acuario…) o tu cámara.</td></tr>
+      <tr><td><b>Persiana o cortina</b></td><td>Abrir, Detener, Cerrar y la apertura. Además: «Si la abres, entra sol hasta las 11:20».</td></tr>
+      <tr><td><b>Ventana</b></td><td><b>Sol hoy</b>: a qué horas entra sol por ella y cómo estuvo el cielo (siguiente página).</td></tr>
+      <tr><td><b>Clima</b></td><td>Temperatura actual y objetivo con − y +, los modos y el ventilador.</td></tr>
+    </tbody>
+  </table>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ DÍA A DÍA · GESTOS ============ -->
+<section class="page">
+  <div class="stage day"><div class="n">◆</div><div class="l"><b class="lab">Día a día · Tocar la sala</b><span>Gestos sobre las lámparas</span></div></div>
+  <h2>Gestos que ahorran toques</h2>
+  <p class="lede">No hace falta abrir un panel para lo más común: el brillo se cambia arrastrando sobre la lámpara, y varias lámparas se controlan juntas.</p>
+  <div class="grid2">
+    <figure class="dark" style="margin-top:0"><img class="crop" style="object-position:62% 50%" src="img/gesto-brillo.jpg" alt="Arrastre sobre la lámpara de pie con la etiqueta del brillo junto a ella"><figcaption><b>Arrastrar hacia arriba o abajo</b> sobre una lámpara cambia su brillo mientras arrastras; al lado aparece el porcentaje. Al soltar, Deshacer.</figcaption></figure>
+    <figure class="dark" style="margin-top:0"><img class="crop" style="object-position:85% 50%" src="img/varias.jpg" alt="Dos apliques elegidos con contorno y el panel del grupo abierto"><figcaption><b>Seleccionar varias</b> (menú Dispositivos): cada toque suma o quita una lámpara. El panel del grupo enciende, apaga y cambia brillo y color de todas a la vez.</figcaption></figure>
+  </div>
+  <table>
+    <thead><tr><th style="width:56mm">Gesto</th><th>Qué hace</th></tr></thead>
+    <tbody>
+      <tr><td><b>Tocar</b> una lámpara</td><td>Abre su panel. Si en <b>Menús</b> elegiste «encender o apagar», la enciende o la apaga.</td></tr>
+      <tr><td><b>Mantener presionado</b> (medio segundo)</td><td>Abre su panel siempre, aunque el toque la encienda o la apague.</td></tr>
+      <tr><td><b>Arrastrar arriba o abajo</b> sobre una lámpara</td><td>Cambia su brillo; abajo del todo la apaga.</td></tr>
+      <tr><td><b>Arrastrar de lado</b> o desde otro lugar</td><td>Gira la sala. Pellizcar o la rueda del mouse acercan.</td></tr>
+      <tr><td><span class="key">Shift</span> + clic o <span class="key">Ctrl</span> + clic</td><td>En el computador, empieza a elegir varias lámparas (<span class="key">⌘</span> + clic en Mac).</td></tr>
+      <tr><td><b>Centrar</b> (botón redondo)</td><td>Aparece cuando moviste la cámara y vuelve al encuadre inicial.</td></tr>
+      <tr><td>Teclado</td><td>Con «Mostrar en la vista», <span class="key">Tab</span> recorre los marcadores, <span class="key">Enter</span> abre un panel y <span class="key">Esc</span> lo cierra.</td></tr>
+    </tbody>
+  </table>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ DÍA A DÍA · VENTANAS Y SOL ============ -->
+<section class="page">
+  <div class="stage day"><div class="n">◆</div><div class="l"><b class="lab">Día a día · Ventanas, sol y clima</b><span>La luz de afuera, también en 3D</span></div></div>
+  <h2>El sol entra por tus ventanas</h2>
+  <p class="lede">De día, cada ventana aclara el piso frente a ella y, si mira al sol, deja una mancha de luz cálida donde de verdad cae, según la hora. Con nubes o lluvia la luz es más suave. Una persiana baja o una cortina cerrada la tapan.</p>
+  <figure class="dark"><img src="img/ventana-sol.jpg" alt="Panel Sol hoy de la ventana, con la línea del día y la persiana a media altura"><figcaption><b>Toca una ventana</b> y se abre su panel <b>Sol hoy</b>: una línea del día con las horas en que entra sol (lo que pasó, lleno; lo que falta, rayado), cómo estuvo el cielo y una frase que lo resume. Abajo, mañana. Si la ventana tiene persiana o sensor, también su estado.</figcaption></figure>
+  <div class="grid2">
+    <div class="card"><h3>Clima en el vidrio</h3><p>Con tu entidad del tiempo (<b>Opciones</b> del editor), la lluvia, la nieve o la niebla de verdad se ven en las ventanas. En <b>Escenas › 3D</b> puedes poner lluvia cuando quieras.</p></div>
+    <div class="card"><h3>Si el plano no mira al norte</h3><p>El sol usa los nombres de los muros. Si tu muro «north» en realidad mira al este, pon la <b>orientación del plano</b> en Opciones (90 = este) y el sol entra por donde corresponde.</p></div>
+  </div>
+  <div class="note"><b class="t">Día y noche</b><p>En <b>Vista › Aspecto</b>, <b>Auto</b> sigue al sol de Home Assistant: de día la sala se ve clara; de noche se oscurece para que destaquen tus luces, y con todo apagado queda a la luz de la luna. <b>Día</b> y <b>Noche</b> lo fijan.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ DÍA A DÍA · ESTILOS ============ -->
+<section class="page">
+  <div class="stage day"><div class="n">◆</div><div class="l"><b class="lab">Día a día · Estilos y vistas</b><span>La misma sala, de otra forma</span></div></div>
+  <h2>Plano técnico y vista desde arriba</h2>
+  <p class="lede">En <b>Vista › Aspecto</b> eliges el estilo: <b>Normal</b>, <b>Plano técnico</b> (la sala como un plano azul con líneas, donde las lámparas encendidas se leen como manchas cálidas) o <b>Plano de noche</b> (plano solo de noche, normal de día).</p>
+  <figure class="dark"><img src="img/estilo-plano.jpg" alt="La sala en estilo plano técnico, azul con líneas"><figcaption><b>Plano técnico.</b> Todo sigue funcionando igual: tocar, paneles, persianas, puertas. Volver a Normal deja la sala como estaba.</figcaption></figure>
+  <div class="side">
+    <figure class="dark" style="margin:0"><img src="img/vista-arriba.jpg" alt="La sala vista desde arriba, como un plano"><figcaption><b>Desde arriba</b> (Vista › Cámara › <b>3D / Desde arriba</b>).</figcaption></figure>
+    <div>
+      <p class="small" style="margin-top:0">La cámara queda sobre la sala, con el norte del plano arriba, y la sala cabe entera. Se toca todo igual que en 3D. No gira: arrastrar la mueve, pellizcar o la rueda acercan y <b>Centrar</b> vuelve.</p>
+      <p class="small">Si diste la orientación del plano, una pequeña brújula marca el norte real.</p>
+    </div>
+  </div>
+  <p class="small" style="margin-top:3mm">El estilo y la vista inicial para todos se eligen en el editor (<b>Opciones</b>); cada navegador puede cambiarlos en Vista y se recuerdan.</p>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ DÍA A DÍA · INFORMACIÓN ============ -->
+<section class="page">
+  <div class="stage day"><div class="n">◆</div><div class="l"><b class="lab">Día a día · Lo que la sala te cuenta</b><span>Avisos, consumo, temperatura y el día que pasó</span></div></div>
+  <h2>Información sobre la sala</h2>
+  <div class="grid2">
+    <figure class="dark" style="margin-top:0"><img class="crop" style="object-position:45% 50%" src="img/aviso-lluvia.jpg" alt="Ventana marcada en ámbar con el panel que dice Abierta y está lloviendo"><figcaption><b>Ventana abierta y llueve.</b> La ventana o la puerta se marca en ámbar y su panel lo dice. Funciona con tu entidad del tiempo o con un sensor de lluvia.</figcaption></figure>
+    <figure class="dark" style="margin-top:0"><img class="crop" style="object-position:40% 50%" src="img/consumo-temperatura.jpg" alt="Etiquetas de consumo junto a los aparatos y el piso teñido por temperatura"><figcaption><b>Consumo y temperatura</b> (Vista › Mostrar). Cuántos watts gasta cada aparato y el total; el piso, azul donde hace frío y naranjo donde hace calor.</figcaption></figure>
+  </div>
+  <figure class="dark"><img src="img/repetir-dia.jpg" alt="Barra Repetir el día con el deslizador de hora"><figcaption><b>Repetir el día</b> (Vista › Avanzado). Mueve la hora y mira cómo estaba la sala en las últimas 24 h: el sol, las luces, las persianas, las puertas y la TV. Es solo para mirar: no cambia nada en tu casa. <b>Salir</b> vuelve al presente.</figcaption></figure>
+  <ul class="dots small">
+    <li>El consumo y la temperatura necesitan sensores: de potencia en cada aparato y de temperatura ubicados en la sala (etapa 6).</li>
+    <li>Si no quieres el aviso de lluvia, Claude puede apagarlo (<code>alerts: false</code>).</li>
+  </ul>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ DÍA A DÍA · Y ADEMÁS ============ -->
+<section class="page">
+  <div class="stage day"><div class="n">◆</div><div class="l"><b class="lab">Día a día · Y además</b><span>Ahorro, pruebas sin miedo y lo lúdico</span></div></div>
+  <h2>Y además</h2>
+  <div class="grid2">
+    <div class="card"><h3>Modo ahorro</h3><p>Vista › Avanzado. Para teléfonos o tablets viejos: menos cuadros por segundo, materiales más simples y sin animaciones decorativas. Con la sala quieta, la tarjeta no gasta nada, con o sin ahorro.</p></div>
+    <div class="card"><h3>Simulación</h3><p>Vista › Avanzado. Prueba escenas y controles sin tocar tu casa: la tarjeta muestra «SIMULACIÓN» con un borde violeta y nada llega a Home Assistant. <b>Salir</b> vuelve a lo real.</p></div>
+    <div class="card"><h3>Lo lúdico</h3><p>Mascotas que viven en la sala (miran la TV, duermen con las luces apagadas), una decoración según la fecha, una ruleta para elegir quién parte un juego y un Simon de luces en la simulación. Nada lúdico cambia tus luces sin que toques un botón. <b>Opciones › Lo lúdico</b> lo apaga todo.</p></div>
+    <div class="card"><h3>Modo vivo</h3><p>Escenas › 3D. De vez en cuando pasa algo en la sala 3D: un juego sobre la mesa, alguien leyendo en el sofá, una taza que humea, un programa en la TV. Solo en el dibujo. <b>Lanzar ahora</b> lo pide ya.</p></div>
+    <div class="card"><h3>Idioma</h3><p>La tarjeta y su editor hablan español o inglés según el idioma de tu perfil de Home Assistant. Los números y las horas siguen tu formato. Los nombres que escribiste se ven tal cual.</p></div>
+    <div class="card"><h3>Para toda la familia</h3><p>En <b>Menús</b> del editor puedes ocultar partes (Simulación, Modo vivo, las vistas…) y elegir que tocar una lámpara la encienda o la apague en vez de abrir su panel.</p></div>
+  </div>
+  <div class="note teal" style="margin-top:5mm"><b class="t">Para quien usa lectores de pantalla</b><p>Cada lámpara y dispositivo tiene un marcador con nombre y estado, que se recorre con el teclado. Con «reducir movimiento» del sistema, la tarjeta no anima nada.</p></div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ PROBLEMAS ============ -->
+<section class="page">
+  <div class="kicker"><svg class="cube"><use href="#cube"/></svg>Si algo falla</div>
+  <h2>Problemas frecuentes</h2>
+  <table>
+    <thead><tr><th style="width:62mm">Lo que ves</th><th>Qué hacer</th></tr></thead>
+    <tbody>
+      <tr><td><b>«Plano 3D» no aparece en Agregar tarjeta</b></td><td>Recarga la página (en la app, ciérrala y ábrela). Con instalación manual, revisa el recurso (siguiente fila).</td></tr>
+      <tr><td><b>«Custom element doesn't exist: ha-plano-3d-card»</b></td><td>El recurso no está cargado. Con el Marketplace, vuelve a descargar la tarjeta. A mano: revisa que el recurso sea <code>/local/…</code> (no <code>/config/www/…</code>) y <b>Módulo JavaScript</b>.</td></tr>
+      <tr><td><b>Error 404 al abrir <code>/local/ha-plano-3d-card.js</code></b></td><td>Instalación manual: la carpeta <code>www</code> se creó con Home Assistant encendido. Reinícialo una vez.</td></tr>
+      <tr><td><b>Sigue la versión anterior</b></td><td>Cierra la app por completo. A mano: sube el número de <code>?v=</code>.</td></tr>
+      <tr><td><b>Debajo de «Mi habitación» aparece un error</b></td><td>El texto dice qué revisar (por ejemplo, una caja fuera de la sala). Copia el mensaje a Claude.</td></tr>
+      <tr><td><b>Una luz no se puede guardar: «outside the room»</b></td><td>Su posición queda fuera de la habitación. Ubícala de nuevo o corrige x, y, z.</td></tr>
+      <tr><td><b>«Ubicar» no hace nada</b></td><td>El toque tiene que caer dentro de la sala en la vista previa: un muro, el piso o el techo.</td></tr>
+      <tr><td><b>Tocar una luz no hace nada en la casa</b></td><td>Revisa que no esté «Simulación» (borde violeta) y que la luz no esté «no disponible» (gris con «!»).</td></tr>
+      <tr><td><b>No aparece «Apagar en…»</b></td><td>Falta el script del temporizador o no está elegido en Opciones › Temporizador (etapa 6).</td></tr>
+      <tr><td><b>No entra sol por la ventana</b></td><td>Es de noche, está nublado, la persiana está cerrada o la orientación del plano no es la real. Revisa Opciones.</td></tr>
+      <tr><td><b>La tarjeta va lenta en un teléfono viejo</b></td><td>Activa Vista › Avanzado › <b>Modo ahorro</b>.</td></tr>
+      <tr><td><b>Claude no ve tu Home Assistant</b></td><td>La sesión tiene que ser <b>local</b> y el computador tiene que estar en la red de casa. Revisa también que hayas aprobado el sitio.</td></tr>
+    </tbody>
+  </table>
+  <h3>Lista final</h3>
+  <div class="grid2">
+    <ul class="tick">
+      <li>Tarjeta instalada desde el Marketplace (o a mano, con <code>?v=</code>).</li>
+      <li>Tarjeta en el panel, probada con la sala genérica.</li>
+      <li>Fotos, <code>sala.md</code> y <code>habitacion.yaml</code> en la carpeta del proyecto.</li>
+    </ul>
+    <ul class="tick">
+      <li>«Mi habitación» revisada contra las fotos.</li>
+      <li>Cada luz ubicada y probada con un toque.</li>
+      <li>Los extras que quieras, probados en la vista previa.</li>
+    </ul>
+  </div>
+  <div class="run"><span>Tu salón en 3D</span><span><b class="pn"></b></span></div>
+</section>
+
+<!-- ============ CONTRAPORTADA ============ -->
+<section class="page cover" style="background:radial-gradient(110% 70% at 30% 35%, #2a1e14 0%, #141420 58%, #0c0d14 100%)">
+  <div class="shot" style="top:22mm;height:135mm;background-image:url(img/hero-noche.jpg)"></div>
+  <div class="title" style="bottom:80mm">
+    <h1 style="font-size:34pt">Resumen en <span class="glow">una página</span></h1>
+  </div>
+  <div style="position:absolute;left:18mm;right:18mm;bottom:22mm;display:grid;grid-template-columns:repeat(3,1fr);gap:4mm">
+    <div style="border-top:2px solid var(--ember);padding-top:2.5mm"><b style="font-family:var(--display);color:#fff7e8">1 · Instalar</b><p style="font-size:8.8pt;color:#c9c2b5">Marketplace → repositorio personalizado, categoría Dashboard → Descargar.</p></div>
+    <div style="border-top:2px solid var(--amber);padding-top:2.5mm"><b style="font-family:var(--display);color:#fff7e8">2 · Agregar</b><p style="font-size:8.8pt;color:#c9c2b5">Agregar tarjeta → Plano 3D, con el living genérico y una luz.</p></div>
+    <div style="border-top:2px solid var(--amber);padding-top:2.5mm"><b style="font-family:var(--display);color:#fff7e8">3 · Fotos</b><p style="font-size:8.8pt;color:#c9c2b5">Desde cada esquina, gran angular, con medidas.</p></div>
+    <div style="border-top:2px solid var(--amber);padding-top:2.5mm"><b style="font-family:var(--display);color:#fff7e8">4 · Habitación</b><p style="font-size:8.8pt;color:#c9c2b5">Claude la escribe en YAML; la pegas en «Mi habitación».</p></div>
+    <div style="border-top:2px solid var(--amber);padding-top:2.5mm"><b style="font-family:var(--display);color:#fff7e8">5 · Luces</b><p style="font-size:8.8pt;color:#c9c2b5">Ubicar: un toque donde está cada una.</p></div>
+    <div style="border-top:2px solid var(--amber);padding-top:2.5mm"><b style="font-family:var(--display);color:#fff7e8">6 · Extras</b><p style="font-size:8.8pt;color:#c9c2b5">Dispositivos, sol y clima, lecturas, temporizador.</p></div>
+  </div>
+  <div class="meta" style="bottom:10mm;border:0;padding:0"><span>Tu salón en 3D · tarjeta <b style="display:inline">Plano 3D (ha-plano-3d)</b> · github.com/claudiojara/ha-plano-3d</span></div>
+</section>
+
+</body>
+</html>
