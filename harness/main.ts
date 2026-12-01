@@ -134,6 +134,17 @@ const initial = {
   }
   if (params.get("rain_sensor")) cfg.rain_sensor = "binary_sensor.lluvia";
 }
+// ?tree=on|off: a Christmas tree (switches: style: xmas_tree) between the sofa and the dining chairs, its lights on or off
+// ?xmas=on|off: Christmas lights outside the house (style: xmas_lights): the eaves of the south and east walls, a
+// curtain of stars on the east wall and a reindeer on the roof by the north-east corner
+const tree = params.get("tree") ?? params.get("xmas");
+if (tree) {
+  const cfg = initial as Record<string, any>;
+  const sw = params.get("xmas")
+    ? { entity: "switch.luces_navidad", name: "Luces de Navidad", style: "xmas_lights", walls: ["south", "east"], stars: "east", reindeer: [6.6, 0.4], tap_action: "toggle" }
+    : { entity: "switch.luces_navidad", name: "Luces de Navidad", position: room === "generic" ? [4.4, 0.6, 0] : [4.3, 3.15, 0], style: "xmas_tree", tap_action: "toggle" };
+  cfg.switches = [...(cfg.switches ?? []), sw];
+}
 // ?realtv=0: no real TV (the room's TV still has its 3D screen)
 if (params.get("realtv") === "0") delete (initial as { tv?: unknown }).tv;
 card.setConfig(initial);
@@ -155,6 +166,7 @@ const mock = createMockHass(
     ...(params.get("lng") ? { longitude: Number(params.get("lng")) } : {}),
   },
 );
+if (tree) mock.external("switch.luces_navidad", tree === "on" ? "on" : "off", { friendly_name: "Luces de Navidad" });
 // ?theme=light: a light Home Assistant theme (its card background and text colors, as HA sets them on :root)
 if (params.get("theme") === "light") document.documentElement.classList.add("light");
 // ?sun=day | night | <elevation>,<azimuth> (degrees): sun.sun (default: night, below the horizon)

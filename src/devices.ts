@@ -15,6 +15,13 @@ import type { HassEntity, RoomPosition } from "./types";
 
 export type DeviceKind = "cover" | "opening" | "climate" | "switch";
 export type CoverStyle = "blind" | "curtain";
+/**
+ * How a switch is drawn: a plug or a puck (default); a Christmas tree whose lights are the switch (`xmas_tree`);
+ * or Christmas lights outside the house (`xmas_lights`): a string along the eaves of some walls, optionally a
+ * curtain of stars on one wall and a lit reindeer on the roof.
+ */
+export type SwitchStyle = "plug" | "xmas_tree" | "xmas_lights";
+export const SWITCH_STYLES: readonly SwitchStyle[] = ["plug", "xmas_tree", "xmas_lights"];
 export type ClimateUnit = "ac" | "heater";
 export type OpeningType = "window" | "door";
 /** How a door or window opens: a leaf turning on its hinge (default) or a leaf sliding along the wall. */
@@ -45,6 +52,14 @@ export interface DeviceConfig {
   style?: CoverStyle;
   /** climate: a wall split unit or a floor heater (default by height: ac from 1.2 m up) */
   unit?: ClimateUnit;
+  /** switches (not fans): drawn as a Christmas tree (`style: xmas_tree`) or as lights outside the house (`style: xmas_lights`) */
+  look?: "xmas_tree" | "xmas_lights";
+  /** xmas_lights: the walls whose eaves (outside, along the top) carry the string, in order */
+  walls?: WallName[];
+  /** xmas_lights: the wall a curtain of stars hangs on (outside) */
+  stars?: WallName;
+  /** xmas_lights: where a lit reindeer stands on the roof line, [x, y] in metres */
+  reindeer?: [number, number];
   /** switches: what a tap does (default: the card's tap_action) */
   tap_action?: TapAction;
   /** openings: "slide" when the leaf slides along the wall (the YAML's `style`, else the room's `opens`); omitted: it swings */
@@ -155,6 +170,7 @@ export function resolveDevices(cfg: Partial<Record<DeviceKey, unknown>>, room: R
         d.name = item.name;
       }
       if (kind === "cover" || kind === "opening") placeOnOpening(d, item, room, at, kind);
+      else if (kind === "switch" && item.style === "xmas_lights") placeOutside(d, item, room, at);
       else placeInRoom(d, item, room, at);
       if (virtual) d.entity = virtualCoverId(openingName(room, d.opening!));
       if (kind === "cover") {
@@ -171,6 +187,11 @@ export function resolveDevices(cfg: Partial<Record<DeviceKey, unknown>>, room: R
       if (kind === "switch") {
         const tap = resolveTapAction(item.tap_action, `${at}.tap_action`);
         if (tap) d.tap_action = tap;
+        if (item.style !== undefined && item.style !== "plug") {
+          if (item.style !== "xmas_tree" && item.style !== "xmas_lights") throw new Error(`${at}.style must be ${SWITCH_STYLES.join(", ")}`);
+          if (domainOf(d.entity) === "fan") throw new Error(`${at}.style: ${item.style} is for a switch or input_boolean (its lights), not a fan`);
+          d.look = item.style;
+        }
       }
       if (!virtual) {
         const power = resolvePower(item.power, at);
@@ -237,6 +258,26 @@ function placeInRoom(d: DeviceConfig, item: Record<string, unknown>, room: RoomS
   }
   if (!d.furniture && !d.position) throw new Error(`${at} needs furniture: <name> or position: [x, y, z] (furniture: ${list(room.furniture.map((f) => f.name))})`);
   if (d.furniture && d.position) throw new Error(`${at}: use furniture or position, not both`);
+}
+
+/** xmas_lights: on the outside of the walls (`walls`, `stars`) and on the roof (`reindeer`), never inside the room. */
+function placeOutside(d: DeviceConfig, item: Record<string, unknown>, room: RoomSpec, at: string) {
+  if (item.position !== undefined || item.furniture !== undefined) throw new Error(`${at}: xmas_lights go outside, along walls: [${WALLS.join(", ")}]; not position or furniture`);
+  const ws = item.walls;
+  if (!Array.isArray(ws) || !ws.length || !ws.every((w) => (WALLS as readonly unknown[]).includes(w))) throw new Error(`${at}.walls must be a list of walls (${WALLS.join(", ")}), the eaves the string runs along`);
+  if (new Set(ws).size !== ws.length) throw new Error(`${at}.walls: each wall once`);
+  d.walls = ws as WallName[];
+  if (item.stars !== undefined) {
+    if (!(WALLS as readonly unknown[]).includes(item.stars)) throw new Error(`${at}.stars must be a wall (${WALLS.join(", ")}): the one the curtain of stars hangs on`);
+    d.stars = item.stars as WallName;
+  }
+  if (item.reindeer !== undefined) {
+    const r = item.reindeer;
+    const { length, depth } = room.size;
+    if (!Array.isArray(r) || r.length !== 2 || !r.every(num)) throw new Error(`${at}.reindeer must be [x, y] in metres (where it stands on the roof)`);
+    if (r[0] < -0.5 || r[0] > length + 0.5 || r[1] < -0.5 || r[1] > depth + 0.5) throw new Error(`${at}.reindeer is off the roof: x 0..${length}, y 0..${depth} m`);
+    d.reindeer = [r[0], r[1]];
+  }
 }
 
 /**
@@ -315,6 +356,39 @@ export const CLIMATE_COLORS: Record<ClimateLook, [number, number, number]> = {
   auto: [180, 140, 255],
   off: [70, 74, 82],
 };
+
+/** how often the string lights change (ms): a slow, cheap twinkle (~8 redraws a second while they are on) */
+export const TWINKLE_MS = 125;
+
+/**
+ * A bulb's brightness at a time (0..1): each one breathes on its own phase, with a sharp sparkle now and then,
+ * so the string never looks like a chase. Pure, so the video and the tests see the same thing.
+ */
+export function twinkle(t: number, phase: number): number {
+  const a = 0.5 + 0.5 * Math.sin(t * 2.1 + phase * 6.283);
+  const sparkle = Math.max(0, Math.sin(t * 0.9 + phase * 40)) ** 24;
+  return Math.min(1, 0.3 + 0.7 * a * a + sparkle);
+}
+
+/** The bulb colours of an outdoor string: the classic multicolour one (sRGB). */
+export const STRING_COLORS = [0xff3b30, 0x35d05a, 0xffc845, 0x3d8bff, 0xff8a2a];
+/** The star curtain's colours (sRGB): pink, warm yellow, blue, red, white. */
+export const STAR_COLORS = [0xff5ad8, 0xffd34a, 0x4a9bff, 0xff4a4a, 0xfff4e0];
+
+/**
+ * Points along a hanging string between hooks `span` metres apart, sagging `sag` metres at mid-span: the
+ * offsets (u along, dv down from the hook line) of bulbs every `step` metres from 0 to `length`.
+ */
+export function stringBulbs(length: number, step = 0.12, span = 0.6, sag = 0.05): [number, number][] {
+  const out: [number, number][] = [];
+  const n = Math.max(1, Math.round(length / step));
+  for (let i = 0; i <= n; i++) {
+    const u = (i / n) * length;
+    const k = (u % span) / span;
+    out.push([u, sag * 4 * k * (1 - k)]);
+  }
+  return out;
+}
 
 export const switchOn = (st: HassEntity | undefined) => !unavailable(st) && st!.state === "on";
 

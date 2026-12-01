@@ -11,15 +11,26 @@ import {
   AdditiveBlending,
   Box3,
   BoxGeometry,
+  BufferAttribute,
   BufferGeometry,
   Color,
+  ConeGeometry,
   CylinderGeometry,
+  DoubleSide,
   Group,
+  InstancedMesh,
   Material,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   Object3D,
+  OctahedronGeometry,
+  Points,
+  PointsMaterial,
+  Quaternion,
+  Shape,
+  ShapeGeometry,
+  SphereGeometry,
   SRGBColorSpace,
   Sprite,
   SpriteMaterial,
@@ -27,7 +38,7 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { CLIMATE_COLORS, domainOf, easeInOut, FAN_SPIN_MS, FAN_STOP_MS, fanSpeed, furnitureTop, leafTravel, MOVE_MS, openingOf, slideLeaves, type DeviceConfig, type DeviceVisual } from "./devices";
+import { CLIMATE_COLORS, domainOf, STAR_COLORS, STRING_COLORS, stringBulbs, twinkle, TWINKLE_MS, easeInOut, FAN_SPIN_MS, FAN_STOP_MS, fanSpeed, furnitureTop, leafTravel, MOVE_MS, openingOf, slideLeaves, type DeviceConfig, type DeviceVisual } from "./devices";
 import type { Opening, RoomSpec, WallName } from "./room";
 import type { RoomPosition } from "./types";
 import { bounceScale, BOUNCE_MS } from "./feedback";
@@ -62,7 +73,32 @@ interface DeviceRig {
   spin?: { on: boolean; start: number };
   spinLast?: number;
   bounce?: number;
+  /** the rig's resting scale (a fan or a tree on furniture is drawn smaller) */
+  baseScale?: number;
+  /** `style: xmas_tree` / `xmas_lights`: the switch's string lights and the last twinkle step drawn */
+  tree?: Twinkle;
+  /** the tap box is set once when built (outdoor lights span the house: not their bounding box) */
+  fixedHit?: boolean;
 }
+
+/** One group of bulbs (or stars) drawn as an InstancedMesh: each one's lit colour and twinkle phase. */
+interface Lamps {
+  mesh: InstancedMesh;
+  colors: Color[];
+  phase: number[];
+}
+
+interface Twinkle {
+  lamps: Lamps[];
+  /** a soft additive halo per lamp (one Points draw, in the lamps' order), hidden while the lights are off */
+  halos: Points;
+  /** what else lights up with them (the tree's star, the reindeer's frame) */
+  extra?: (on: boolean, t: number, twinkling: boolean) => void;
+  step: number;
+}
+
+/** sRGB colours of the tree's bulbs (a classic multicolour string) */
+const BULB_COLORS = [0xff3b30, 0xffc845, 0x3d8bff, 0x4cff7a, 0xff5ad8, 0xfff1d0];
 
 /** Lambert, flat; a faint emissive of its own colour so a white unit still reads as white in a dark room */
 const lambert = (color: number, o: { transparent?: boolean; opacity?: number; glass?: boolean } = {}) => {
@@ -188,6 +224,7 @@ export class DeviceLayer {
    * move, so a blind half down leaves the glass below it to the window's sensor, and an open door is tapped where it is.
    */
   private fitHit(rig: DeviceRig) {
+    if (rig.fixedHit) return;
     rig.root.updateMatrixWorld(true);
     const box = new Box3().setFromObject(rig.root);
     const size = box.getSize(new Vector3()).addScalar(0.1);
@@ -413,6 +450,8 @@ export class DeviceLayer {
     rig.led = led;
     const { height: H } = this.room.size;
     const fan = domainOf(rig.cfg.entity) === "fan";
+    if (rig.cfg.look === "xmas_tree") return this.buildTree(rig, add);
+    if (rig.cfg.look === "xmas_lights") return this.buildOutdoorLights(rig, add);
     if (!fan) {
       if (rig.cfg.furniture) return this.buildPuck(rig, add, led);
       const p = rig.cfg.position!;
@@ -494,6 +533,246 @@ export class DeviceLayer {
     rig.apply = () => {};
   }
 
+  /**
+   * `style: xmas_tree`: a potted Christmas tree standing on the floor at `position` (or a small one on a piece of
+   * furniture), with baubles, presents and a spiral of string lights that are the switch: dark glass when it is
+   * off, twinkling colours and a warm halo when it is on. Still a handful of meshes: the bulbs are one InstancedMesh.
+   */
+  private buildTree(rig: DeviceRig, add: (g: BufferGeometry, m: Material, p?: Object3D, outline?: boolean) => Mesh) {
+    const furniture = rig.cfg.furniture ? this.room.furniture.find((x) => x.name === rig.cfg.furniture) : undefined;
+    const at: RoomPosition = furniture ? furnitureTop(furniture) : [rig.cfg.position![0], rig.cfg.position![1], 0];
+    const k = furniture ? 0.32 : 1;
+    rig.baseScale = k;
+    rig.root.position.copy(this.w(at[0], at[1], at[2]));
+    rig.root.scale.setScalar(k);
+    // presents facing the room's home camera
+    rig.root.rotation.y = Math.atan2(this.room.camera.dirWide[0], this.room.camera.dirWide[2]);
+    // pot, trunk, four tiers of branches
+    add(new CylinderGeometry(0.19, 0.15, 0.24, 16).translate(0, 0.12, 0), lambert(0xa8322c));
+    add(new CylinderGeometry(0.2, 0.2, 0.03, 16).translate(0, 0.235, 0), lambert(0xd9b54a));
+    add(new CylinderGeometry(0.045, 0.05, 0.14, 8).translate(0, 0.3, 0), lambert(0x5a3a22));
+    const green = lambert(0x1d6b3b);
+    const tiers: [number, number, number][] = [
+      [0.56, 0.52, 0.6],
+      [0.45, 0.46, 0.88],
+      [0.33, 0.4, 1.14],
+      [0.2, 0.34, 1.37],
+    ];
+    for (const [r, h, y] of tiers) add(new ConeGeometry(r, h, 9).translate(0, y, 0), green);
+    // the radius of the branches at a height (the tiers' outer edge, roughly)
+    const radiusAt = (y: number) => {
+      for (const [r, h, cy] of tiers) if (y >= cy - h / 2 && y <= cy + h / 2 - 0.08) return r * ((cy + h / 2 - y) / h);
+      return 0.05;
+    };
+    // baubles: deterministic, spread round the tree
+    const BAUBLES = [0xc8262f, 0xe8c25a, 0xd8dde4, 0x2f5fc0];
+    const ball = new SphereGeometry(0.035, 10, 8);
+    const balls: BufferGeometry[][] = BAUBLES.map(() => []);
+    for (let i = 0; i < 16; i++) {
+      const y = 0.42 + ((i * 0.37) % 1) * 0.95;
+      const a = i * 2.39996;
+      const r = radiusAt(y) + 0.01;
+      balls[i % BAUBLES.length].push(ball.clone().translate(Math.cos(a) * r, y - 0.03, Math.sin(a) * r));
+    }
+    BAUBLES.forEach((c, i) => {
+      const g = mergeGeometries(balls[i]);
+      if (g) add(g, lambert(c), rig.root, false);
+      balls[i].forEach((b) => b.dispose());
+    });
+    ball.dispose();
+    // presents under the tree
+    const gift = (w: number, h: number, d: number, x: number, z: number, rot: number, color: number, ribbon: number) => {
+      const g = new Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rot;
+      add(new BoxGeometry(w, h, d).translate(0, h / 2, 0), lambert(color), g);
+      add(new BoxGeometry(w + 0.004, h + 0.004, 0.025).translate(0, h / 2, 0), lambert(ribbon), g, false);
+      add(new BoxGeometry(0.025, h + 0.004, d + 0.004).translate(0, h / 2, 0), lambert(ribbon), g, false);
+      rig.root.add(g);
+    };
+    gift(0.24, 0.16, 0.2, 0.36, 0.22, 0.4, 0xc23030, 0xf0d070);
+    gift(0.18, 0.22, 0.18, -0.32, 0.26, -0.3, 0x2f5fc0, 0xf4f4f4);
+    gift(0.16, 0.1, 0.14, 0.1, 0.42, 0.9, 0x2e8a4a, 0xe04040);
+    // the star
+    const star = new MeshBasicMaterial({ color: 0x8a7440, toneMapped: false });
+    add(new OctahedronGeometry(0.075, 0).scale(1, 1.25, 0.45).translate(0, 1.6, 0), star, rig.root, false);
+    // the string lights: a spiral from the bottom tier up to the star
+    const N = 72;
+    const spots: Vector3[] = [];
+    for (let i = 0; i < N; i++) {
+      const f = i / (N - 1);
+      const y = 0.4 + f * 1.1;
+      const a = f * Math.PI * 2 * 5.5;
+      const r = radiusAt(y) + 0.015;
+      spots.push(new Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+    }
+    const bulbs = this.lamps(new SphereGeometry(0.024, 8, 6), spots.map((p) => ({ p })), (i) => BULB_COLORS[i % BULB_COLORS.length]);
+    rig.root.add(bulbs.mesh);
+    const starGlow = this.glow(rig.root, new Vector3(0, 1.6, 0), 0.55);
+    rig.glow = this.glow(rig.root, new Vector3(0, 0.95, 0), 2.1);
+    rig.tree = {
+      lamps: [bulbs],
+      halos: this.halos(rig.root, spots, 0.16),
+      step: -1,
+      extra: (on, t, twinkling) => {
+        star.color.setHex(on ? 0xffe27a : 0x8a7440, SRGBColorSpace);
+        const sg = starGlow.material as SpriteMaterial;
+        sg.color.setRGB(1, 0.86, 0.45, SRGBColorSpace);
+        sg.opacity = on ? (twinkling ? 0.55 + 0.25 * Math.sin(t * 1.3) : 0.65) : 0;
+        starGlow.visible = sg.opacity > 0;
+      },
+    };
+    this.paintTree(rig, 0, false);
+    rig.anchor.copy(this.w(at[0], at[1], at[2] + 1.75 * k));
+    rig.apply = () => {};
+  }
+
+  /** InstancedMesh lamps at spots (each optionally turned by a quaternion), coloured per index. */
+  private lamps(geo: BufferGeometry, spots: { p: Vector3; q?: Object3D["quaternion"] }[], color: (i: number) => number, phaseOf = (i: number) => (i * 0.618034) % 1): Lamps {
+    const mesh = new InstancedMesh(geo, new MeshBasicMaterial({ color: 0xffffff, toneMapped: false, side: DoubleSide }), spots.length);
+    mesh.raycast = () => {};
+    const m = new Object3D();
+    const colors: Color[] = [];
+    const phase: number[] = [];
+    spots.forEach(({ p, q }, i) => {
+      m.position.copy(p);
+      if (q) m.quaternion.copy(q);
+      else m.quaternion.identity();
+      m.updateMatrix();
+      mesh.setMatrixAt(i, m.matrix);
+      colors.push(new Color().setHex(color(i), SRGBColorSpace));
+      phase.push(phaseOf(i));
+    });
+    return { mesh, colors, phase };
+  }
+
+  /** One additive glow per lamp (a single Points draw), coloured by paintTree. */
+  private halos(parent: Object3D, spots: Vector3[], size: number): Points {
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(new Float32Array(spots.flatMap((p) => [p.x, p.y, p.z])), 3));
+    g.setAttribute("color", new BufferAttribute(new Float32Array(spots.length * 3), 3));
+    const pts = new Points(g, new PointsMaterial({ size, map: this.glowTex, vertexColors: true, blending: AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }));
+    pts.raycast = () => {};
+    pts.visible = false;
+    parent.add(pts);
+    return pts;
+  }
+
+  /** The string lights for a time: off (dark glass), on and still, or on and twinkling. */
+  private paintTree(rig: DeviceRig, now: number, twinkling: boolean) {
+    const tree = rig.tree!;
+    const on = !!rig.visual && rig.visual.amount > 0.5 && rig.visual.available;
+    const t = now / 1000;
+    const c = new Color();
+    const halo = tree.halos.geometry.getAttribute("color") as BufferAttribute;
+    let h = 0;
+    for (const l of tree.lamps) {
+      l.colors.forEach((base, i) => {
+        const b = !on ? 0.09 : twinkling ? twinkle(t, l.phase[i]) : 0.9;
+        l.mesh.setColorAt(i, c.copy(base).multiplyScalar(b));
+        halo.setXYZ(h++, c.r * 0.8, c.g * 0.8, c.b * 0.8);
+      });
+      if (l.mesh.instanceColor) l.mesh.instanceColor.needsUpdate = true;
+    }
+    halo.needsUpdate = true;
+    tree.halos.visible = on;
+    tree.extra?.(on, t, twinkling);
+  }
+
+  /**
+   * `style: xmas_lights`: Christmas lights outside the house. A multicolour string hangs from the eaves of each
+   * wall in `walls` (outside, sagging between hooks), a curtain of strands ending in stars hangs on the `stars`
+   * wall (seen through its windows from inside), and a white wire reindeer outlined in yellow bulbs stands on the
+   * roof line at `reindeer`. Built in world space (the root stays at the origin); the tap box is the reindeer,
+   * else the first wall's eave.
+   */
+  private buildOutdoorLights(rig: DeviceRig, add: (g: BufferGeometry, m: Material, p?: Object3D, outline?: boolean) => Mesh) {
+    const { height: H } = this.room.size;
+    const cfg = rig.cfg;
+    const wallLen = (w: WallName) => (w === "north" || w === "south" ? this.room.size.length : this.room.size.depth);
+    const lamps: Lamps[] = [];
+    const glowAt: Vector3[] = [];
+    const extras: ((on: boolean, t: number) => void)[] = [];
+    // the string along the eaves
+    const eave: Vector3[] = [];
+    for (const wall of cfg.walls ?? []) {
+      const f = wallFrame(this.room, wall);
+      for (const [u, dv] of stringBulbs(wallLen(wall))) eave.push(this.w(...f.at(u, H - 0.03 - dv, -0.07)));
+    }
+    if (eave.length) {
+      lamps.push(this.lamps(new SphereGeometry(0.026, 8, 6), eave.map((p) => ({ p })), (i) => STRING_COLORS[i % STRING_COLORS.length]));
+      glowAt.push(...eave);
+    }
+    // the curtain of stars
+    if (cfg.stars) {
+      const f = wallFrame(this.room, cfg.stars);
+      const L = wallLen(cfg.stars);
+      const out = dirW(f.inward).multiplyScalar(-1);
+      const q = new Object3D();
+      q.rotation.y = Math.atan2(out.x, out.z);
+      const small: Vector3[] = [];
+      const stars: Vector3[] = [];
+      const n = Math.max(2, Math.floor((L - 0.3) / 0.28));
+      for (let i = 0; i <= n; i++) {
+        const u = 0.15 + (i / n) * (L - 0.3);
+        const drop = [0.32, 0.55, 0.42, 0.7][i % 4];
+        for (let j = 1; j <= 3; j++) small.push(this.w(...f.at(u, H - 0.06 - (drop * j) / 4, -0.06)));
+        stars.push(this.w(...f.at(u, H - 0.06 - drop - 0.05, -0.06)));
+      }
+      lamps.push(this.lamps(new SphereGeometry(0.016, 6, 5), small.map((p) => ({ p })), (i) => STRING_COLORS[(i + 2) % STRING_COLORS.length]));
+      lamps.push(this.lamps(starGeometry(0.07), stars.map((p) => ({ p, q: q.quaternion })), (i) => STAR_COLORS[i % STAR_COLORS.length], (i) => (i * 0.381966) % 1));
+      glowAt.push(...small, ...stars);
+    }
+    // the reindeer on the roof
+    let hitBox: Box3 | undefined;
+    if (cfg.reindeer) {
+      const [x, y] = cfg.reindeer;
+      const { wall } = nearestWall(this.room, [x, y, 0]);
+      const along = dirW(wallFrame(this.room, wall).along);
+      const g = new Group();
+      g.position.copy(this.w(x, y, H));
+      g.rotation.y = Math.atan2(-along.z, along.x);
+      rig.root.add(g);
+      const { frame, bulbs } = reindeerFrame();
+      const white = new MeshBasicMaterial({ color: 0x9a9ca4, toneMapped: false });
+      const mesh = add(frame, white, g);
+      g.updateMatrixWorld(true);
+      const spots = bulbs.map((p) => p.clone().applyMatrix4(g.matrixWorld));
+      lamps.push(this.lamps(new SphereGeometry(0.02, 6, 5), spots.map((p) => ({ p })), () => 0xffcf4a));
+      glowAt.push(...spots);
+      extras.push((on) => white.color.setHex(on ? 0xf6f8ff : 0x9a9ca4, SRGBColorSpace));
+      hitBox = new Box3().setFromObject(mesh).expandByScalar(0.08);
+      rig.anchor.copy(this.w(x, y, H + 1.3));
+    }
+    for (const l of lamps) rig.root.add(l.mesh);
+    rig.tree = {
+      lamps,
+      halos: this.halos(rig.root, glowAt, 0.17),
+      step: -1,
+      extra: (on, t) => extras.forEach((e) => e(on, t)),
+    };
+    if (!hitBox) {
+      // no reindeer: the first wall's eave, a strip outside its top
+      const w0 = (cfg.walls ?? ["north"])[0];
+      const f = wallFrame(this.room, w0);
+      const mid = this.w(...f.at(wallLen(w0) / 2, H - 0.05, -0.07));
+      rig.anchor.copy(this.w(...f.at(wallLen(w0) / 2, H + 0.3, -0.07)));
+      const a = dirW(f.along);
+      const L = wallLen(w0);
+      hitBox = new Box3().setFromCenterAndSize(mid, new Vector3(Math.abs(a.x) > 0.5 ? L : 0.3, 0.3, Math.abs(a.z) > 0.5 ? L : 0.3));
+    }
+    hitBox.getCenter(rig.hit.position);
+    hitBox.getSize(rig.hit.scale);
+    rig.fixedHit = true;
+    this.paintTree(rig, 0, false);
+    rig.apply = () => {};
+  }
+
+  /** A tree whose lights are on and may move (not in Modo ahorro nor with reduced motion): it keeps twinkling. */
+  private twinkles(r: DeviceRig): boolean {
+    return !!r.tree && this.spinMotion && !!r.visual && r.visual.amount > 0.5 && r.visual.available;
+  }
+
   /** A soft additive halo (the device's "light"): hidden until its state turns it on. */
   private glow(parent: Object3D, at: Vector3, size: number): Sprite {
     const s = new Sprite(new SpriteMaterial({ map: this.glowTex, blending: AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, toneMapped: false }));
@@ -527,6 +806,10 @@ export class DeviceLayer {
       }
     }
     const on = v.amount > 0.5 && v.available;
+    if (rig.tree) {
+      this.paintTree(rig, now, this.twinkles(rig));
+      rig.tree.step = -1;
+    }
     if (rig.led) {
       const rgb = rig.cfg.kind === "climate" ? CLIMATE_COLORS[v.look ?? "off"] : on ? ([125, 255, 176] as const) : CLIMATE_COLORS.off;
       const dim = rig.cfg.kind === "climate" && on && !v.active ? 0.55 : 1;
@@ -534,9 +817,9 @@ export class DeviceLayer {
     }
     if (rig.glow) {
       const mat = rig.glow.material as SpriteMaterial;
-      const rgb = rig.cfg.kind === "climate" ? CLIMATE_COLORS[v.look ?? "off"] : ([125, 255, 176] as const);
+      const rgb = rig.cfg.kind === "climate" ? CLIMATE_COLORS[v.look ?? "off"] : rig.tree ? ([255, 196, 120] as const) : ([125, 255, 176] as const);
       mat.color.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, SRGBColorSpace);
-      mat.opacity = !on ? 0 : rig.cfg.kind === "climate" ? (v.active ? 0.55 : 0.18) : 0.5;
+      mat.opacity = !on ? 0 : rig.cfg.kind === "climate" ? (v.active ? 0.55 : 0.18) : rig.tree ? 0.42 : 0.5;
       rig.glow.visible = mat.opacity > 0;
     }
     if (rig.blades && prev && (prev.amount > 0.5) !== on && animate && this.spinMotion) {
@@ -559,6 +842,8 @@ export class DeviceLayer {
     this.spinMotion = spin;
     this.moveMotion = move;
     if (!spin) for (const r of this.rigs.values()) r.spin = undefined;
+    // the trees' lights: still (bright) without motion, twinkling again with it
+    for (const r of this.rigs.values()) if (r.tree) this.paintTree(r, performance.now(), this.twinkles(r));
     if (!move)
       for (const r of this.rigs.values())
         if (r.move) {
@@ -571,7 +856,7 @@ export class DeviceLayer {
 
   bounce(entity: string): boolean {
     const rig = this.rigs.get(entity);
-    if (!rig || rig.cfg.kind === "cover" || rig.cfg.kind === "opening") return false;
+    if (!rig || rig.cfg.kind === "cover" || rig.cfg.kind === "opening" || rig.cfg.look === "xmas_lights") return false;
     rig.bounce = performance.now();
     return true;
   }
@@ -579,12 +864,28 @@ export class DeviceLayer {
   /** Advances moves, spins and bounces (~30 fps). `keep`: something is still running. */
   tick(now: number): { draw: boolean; keep: boolean } {
     let running = false;
-    for (const r of this.rigs.values()) if (r.move || r.spin || r.bounce !== undefined || this.spinsNow(r)) running = true;
-    if (!running) return { draw: false, keep: false };
-    if (now - this.last < 33) return { draw: false, keep: true };
+    let trees = false;
+    for (const r of this.rigs.values()) {
+      if (r.move || r.spin || r.bounce !== undefined || this.spinsNow(r)) running = true;
+      if (this.twinkles(r)) trees = true;
+    }
+    if (!running && !trees) return { draw: false, keep: false };
+    // twinkling trees alone: a redraw only when their step changes (~8 a second), not at 30 fps
+    let treeDrawn = false;
+    if (trees) {
+      const step = Math.floor(now / TWINKLE_MS);
+      for (const r of this.rigs.values())
+        if (this.twinkles(r) && r.tree!.step !== step) {
+          r.tree!.step = step;
+          this.paintTree(r, now, true);
+          treeDrawn = true;
+        }
+    }
+    if (!running) return { draw: treeDrawn, keep: true };
+    if (now - this.last < 33) return { draw: treeDrawn, keep: true };
     const dt = Math.min(0.1, (now - (this.last || now)) / 1000);
     this.last = now;
-    let keep = false;
+    let keep = trees;
     for (const r of this.rigs.values()) {
       if (r.move) {
         const k = (now - r.move.start) / MOVE_MS;
@@ -612,7 +913,7 @@ export class DeviceLayer {
       }
       if (r.bounce !== undefined) {
         const k = (now - r.bounce) / BOUNCE_MS;
-        const base = r.cfg.kind === "switch" && r.cfg.furniture && domainOf(r.cfg.entity) === "fan" ? 0.45 : 1;
+        const base = r.baseScale ?? (r.cfg.kind === "switch" && r.cfg.furniture && domainOf(r.cfg.entity) === "fan" ? 0.45 : 1);
         r.root.scale.setScalar(base * (k >= 1 ? 1 : bounceScale(k)));
         if (k >= 1) r.bounce = undefined;
         else keep = true;
@@ -754,3 +1055,75 @@ function disposeTree(root: Object3D) {
   mats.forEach((m) => m.dispose());
 }
 
+/** A flat five-pointed star of outer radius r, in the xy plane facing +z. */
+function starGeometry(r: number): BufferGeometry {
+  const s = new Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 ? r * 0.45 : r;
+    if (i) s.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    else s.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  s.closePath();
+  return new ShapeGeometry(s);
+}
+
+/**
+ * A wire reindeer (local metres: x forward, y up, standing on y = 0, ~1.2 m to the antler tips): its frame as
+ * thin rods merged into one geometry, and where its outline bulbs go (one side, every ~7 cm along the rods).
+ */
+export function reindeerFrame(): { frame: BufferGeometry; bulbs: Vector3[] } {
+  type P = [number, number];
+  const side: [P, P][] = [
+    // body
+    [[-0.32, 0.56], [0.24, 0.6]],
+    [[-0.3, 0.38], [0.22, 0.4]],
+    [[-0.32, 0.56], [-0.3, 0.38]],
+    [[0.24, 0.6], [0.22, 0.4]],
+    // legs
+    [[0.18, 0.4], [0.22, 0.0]],
+    [[0.24, 0.42], [0.3, 0.02]],
+    [[-0.24, 0.38], [-0.27, 0.0]],
+    [[-0.3, 0.4], [-0.36, 0.03]],
+    // neck and head
+    [[0.2, 0.6], [0.34, 0.86]],
+    [[0.26, 0.5], [0.4, 0.82]],
+    [[0.34, 0.86], [0.52, 0.8]],
+    [[0.52, 0.8], [0.5, 0.73]],
+    [[0.5, 0.73], [0.4, 0.78]],
+    // antlers
+    [[0.35, 0.87], [0.28, 1.08]],
+    [[0.28, 1.08], [0.2, 1.17]],
+    [[0.28, 1.08], [0.36, 1.2]],
+    [[0.31, 0.98], [0.42, 1.04]],
+    // tail
+    [[-0.32, 0.56], [-0.4, 0.62]],
+  ];
+  const rods: BufferGeometry[] = [];
+  const bulbs: Vector3[] = [];
+  const up = new Vector3(0, 1, 0);
+  const rod = (a: Vector3, b: Vector3) => {
+    const len = a.distanceTo(b);
+    const g = new CylinderGeometry(0.009, 0.009, len, 5);
+    g.applyQuaternion(new Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize()));
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    g.translate(mid.x, mid.y, mid.z);
+    rods.push(g);
+  };
+  const W = 0.07;
+  for (const z of [-W, W])
+    for (const [[x1, y1], [x2, y2]] of side) {
+      const a = new Vector3(x1, y1, z);
+      const b = new Vector3(x2, y2, z);
+      rod(a, b);
+      if (z > 0) {
+        const n = Math.max(1, Math.round(a.distanceTo(b) / 0.07));
+        for (let i = 0; i < n; i++) bulbs.push(a.clone().lerp(b, (i + 0.5) / n).add(new Vector3(0, 0, 0.012)));
+      }
+    }
+  // cross rods between the two sides (back, shoulders, hips, head)
+  for (const [x, y] of [[-0.32, 0.56], [0.24, 0.6], [-0.3, 0.38], [0.22, 0.4], [0.34, 0.86], [0.52, 0.8]] as P[]) rod(new Vector3(x, y, -W), new Vector3(x, y, W));
+  const frame = mergeGeometries(rods)!;
+  rods.forEach((g) => g.dispose());
+  return { frame, bulbs };
+}

@@ -24,7 +24,10 @@ import {
   sameVisual,
   stepTarget,
   switchCall,
+  stringBulbs,
+  twinkle,
 } from "../src/devices";
+import { deviceIcon } from "../src/device-panels";
 import { resolveConfig } from "../src/layout";
 import { GENERIC_ROOM, resolveRoom } from "../src/room-config";
 import type { HassEntity } from "../src/types";
@@ -119,6 +122,8 @@ describe("resolveDevices", () => {
     expect(err({ switches: [{ entity: "switch.x", position: [1, 1, 1], tap_action: "more" }] })).toThrow("switches[0].tap_action must be panel or toggle");
     expect(err({ switches: [{ entity: "switch.x", position: [1, 1, 1] }, { entity: "switch.x", furniture: "mesa" }] })).toThrow("already on the card");
     expect(err({ openings: [{ entity: "binary_sensor.a", door: "south" }, { entity: "binary_sensor.b", door: "south" }] })).toThrow("openings[1]: that door already has binary_sensor.a under openings");
+    expect(err({ switches: [{ entity: "switch.x", position: [1, 1, 0], style: "lamp" }] })).toThrow("switches[0].style must be plug, xmas_tree, xmas_lights");
+    expect(err({ switches: [{ entity: "fan.x", position: [1, 1, 0], style: "xmas_tree" }] })).toThrow("not a fan");
     // a blind and a window sensor share a window
     expect(resolveDevices({ covers: [{ entity: "cover.a", window: "east" }], openings: [{ entity: "binary_sensor.v", window: "east" }] }, ROOM)).toHaveLength(2);
   });
@@ -337,5 +342,78 @@ describe("taps and texts", () => {
     expect(deviceState({ kind: "climate", entity: "climate.a" }, st("climate.a", "eco_mode"), en, pct)).toBe("eco_mode");
     expect(deviceState({ kind: "climate", entity: "climate.a" }, st("climate.a", "cool", { current_temperature: 25.5 }), es, pct, (n) => `${n} °C`)).toBe("Frío · 25.5 °C");
     expect(deviceState({ kind: "switch", entity: "fan.a" }, st("fan.a", "unavailable"), en, pct)).toBe("Offline");
+  });
+});
+
+describe("style: xmas_tree (a Christmas tree whose lights are the switch)", () => {
+  it("resolves on a switch or an input boolean, on the floor or on furniture; plug is the default", () => {
+    const d = resolveDevices(
+      {
+        switches: [
+          { entity: "switch.luces_navidad", position: [2, 1, 0], style: "xmas_tree" },
+          { entity: "input_boolean.arbolito", furniture: "mesa", style: "xmas_tree" },
+          { entity: "switch.cafetera", position: [1, 1, 1], style: "plug" },
+        ],
+      },
+      ROOM,
+    );
+    expect(d).toEqual([
+      { kind: "switch", entity: "switch.luces_navidad", position: [2, 1, 0], look: "xmas_tree" },
+      { kind: "switch", entity: "input_boolean.arbolito", furniture: "mesa", look: "xmas_tree" },
+      { kind: "switch", entity: "switch.cafetera", position: [1, 1, 1] },
+    ]);
+  });
+
+  it("shows a pine tree in the menu", () => {
+    const [tree] = resolveDevices({ switches: [{ entity: "switch.luces_navidad", position: [2, 1, 0], style: "xmas_tree" }] }, ROOM);
+    expect(deviceIcon(tree, { entity_id: "switch.luces_navidad", state: "on", attributes: {} } as HassEntity)).toBe("mdi:pine-tree");
+    expect(deviceIcon(tree, { entity_id: "switch.luces_navidad", state: "off", attributes: {} } as HassEntity)).toBe("mdi:pine-tree-variant-outline");
+  });
+
+  it("twinkles each bulb on its own phase, never fully dark", () => {
+    for (let t = 0; t < 20; t += 0.37)
+      for (const p of [0, 0.25, 0.618]) {
+        const b = twinkle(t, p);
+        expect(b).toBeGreaterThanOrEqual(0.3);
+        expect(b).toBeLessThanOrEqual(1);
+      }
+    // two bulbs differ at the same moment
+    expect(twinkle(3, 0)).not.toBeCloseTo(twinkle(3, 0.5), 2);
+  });
+});
+
+describe("style: xmas_lights (Christmas lights outside the house)", () => {
+  const D = (item: Record<string, unknown>) => resolveDevices({ switches: [{ entity: "switch.luces_navidad", style: "xmas_lights", ...item }] }, ROOM);
+
+  it("goes along the walls' eaves, with an optional curtain of stars and a reindeer on the roof", () => {
+    expect(D({ walls: ["south", "east"], stars: "east", reindeer: [4.5, 0.3] })).toEqual([
+      { kind: "switch", entity: "switch.luces_navidad", look: "xmas_lights", walls: ["south", "east"], stars: "east", reindeer: [4.5, 0.3] },
+    ]);
+    expect(D({ walls: ["north"] })).toEqual([{ kind: "switch", entity: "switch.luces_navidad", look: "xmas_lights", walls: ["north"] }]);
+  });
+
+  it("explains what is wrong", () => {
+    expect(() => D({})).toThrow("switches[0].walls must be a list of walls (north, south, east, west)");
+    expect(() => D({ walls: ["up"] })).toThrow("walls must be a list of walls");
+    expect(() => D({ walls: ["east", "east"] })).toThrow("each wall once");
+    expect(() => D({ walls: ["east"], position: [1, 1, 0] })).toThrow("xmas_lights go outside");
+    expect(() => D({ walls: ["east"], stars: "roof" })).toThrow("stars must be a wall");
+    expect(() => D({ walls: ["east"], reindeer: [1, 1, 2] })).toThrow("reindeer must be [x, y]");
+    expect(() => D({ walls: ["east"], reindeer: [40, 1] })).toThrow("reindeer is off the roof");
+  });
+
+  it("shows string lights in the menu", () => {
+    const [d] = D({ walls: ["east"] });
+    expect(deviceIcon(d, { entity_id: "switch.luces_navidad", state: "on", attributes: {} } as HassEntity)).toBe("mdi:string-lights");
+    expect(deviceIcon(d, { entity_id: "switch.luces_navidad", state: "off", attributes: {} } as HassEntity)).toBe("mdi:string-lights-off");
+  });
+
+  it("hangs the string between hooks: on the hook line at each hook, lowest mid-span", () => {
+    const b = stringBulbs(1.2, 0.1, 0.6, 0.05);
+    expect(b[0]).toEqual([0, 0]);
+    expect(b.at(-1)![0]).toBeCloseTo(1.2);
+    const mid = b.find(([u]) => Math.abs(u - 0.3) < 1e-9)!;
+    expect(mid[1]).toBeCloseTo(0.05);
+    for (const [, dv] of b) expect(dv).toBeGreaterThanOrEqual(0);
   });
 });

@@ -136,6 +136,11 @@ propia) se muestra tal cual. Los textos están en `src/i18n.ts`.
 4. En un panel: Agregar tarjeta → **Plano 3D**. Parte con el living genérico; el editor permite describir tu
    habitación y ubicar cada luz tocando la vista previa (ver «Editor visual» y «Habitación»).
 
+**Después de actualizar** la tarjeta, recarga el navegador. En la app de Home Assistant, desliza hacia abajo para
+recargar o cierra y abre la app; si sigue mostrando la versión anterior, usa *Ajustes → Companion App → Depuración →
+Restablecer caché del frontend*. Mientras la app tenga cargada la versión vieja, una configuración que use algo nuevo
+puede mostrar «Error de configuración». La consola del navegador dice qué versión está corriendo (`PLANO-3D x.y.z`).
+
 La guía en PDF (`docs/guia/`) explica cada paso para quien no programa, incluido cómo pedirle a Claude que
 describa tu sala a partir de fotos.
 
@@ -755,6 +760,14 @@ switches:                        # switch.*, fan.*, input_boolean.*: en un punto
   - entity: switch.enchufe_tv
     furniture: mueble TV
     tap_action: toggle           # opcional; panel | toggle (por defecto, el de la tarjeta)
+  - entity: switch.luces_navidad # luces de Navidad afuera de la casa (style: xmas_lights)
+    style: xmas_lights
+    walls: [south, east]         # los aleros por donde va la guirnalda (por fuera, arriba)
+    stars: east                  # opcional; una cortina de estrellas colgando de ese muro
+    reindeer: [6.6, 0.4]         # opcional; un reno de alambre con luces, de pie en el techo sobre ese punto
+  - entity: input_boolean.arbolito
+    position: [4.3, 3.1, 0]
+    style: xmas_tree             # un árbol de Navidad en el suelo (o uno chico sobre un mueble): sus luces son el switch
 ```
 
 - **Ubicación.** Una abertura admite una persiana o cortina y una hoja (un sensor o un cover de garaje), no dos de
@@ -800,6 +813,12 @@ switches:                        # switch.*, fan.*, input_boolean.*: en un punto
   de mesa. Tocarlos sigue `tap_action` (el suyo, o el de la tarjeta). Panel: encendido y, en un ventilador,
   **Velocidad** y **Oscilar** si los admite. Las persianas, puertas y el clima siempre abren su panel al tocarlos: un
   toque no debería mover una persiana ni cambiar un termostato.
+- **Luces de Navidad.** `style: xmas_tree` dibuja un árbol en maceta con adornos, regalos y una guirnalda en espiral;
+  `style: xmas_lights` pone las luces afuera de la casa: una guirnalda multicolor colgando de los aleros de `walls`,
+  una cortina de estrellas en `stars` (desde dentro se ve por sus ventanas) y un reno blanco de alambre con luces
+  amarillas en el techo (`reindeer`). Apagadas son vidrio oscuro; encendidas brillan y **titilan** (~8 cuadros por
+  segundo, solo mientras están encendidas; quietas en Modo ahorro o con movimiento reducido). Para un `switch` o un
+  `input_boolean`, no un ventilador. Tocarlas (el reno, o el alero del primer muro) sigue `tap_action`.
 - **Movimiento y costo.** Nada se anima en reposo. Una persiana, cortina o puerta se mueve 0,7 s al cambiar de estado
   (con movimiento reducido salta). Un ventilador encendido rompería los 0 fps si girara siempre, así que **gira
   ~3,5 s al encenderse** (acelera y se detiene), frena 1,5 s al apagarse y **gira mientras su panel está abierto**;

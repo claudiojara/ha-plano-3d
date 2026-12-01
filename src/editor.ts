@@ -110,6 +110,7 @@ const LABELS: Record<string, Key> = {
   style: "editor.style",
   type: "editor.unit",
   device_tap: "editor.device_tap",
+  switch_style: "editor.switch_style",
   opening_style: "editor.opening_style",
   open_amount: "editor.open_amount",
   fun: "editor.fun",
@@ -149,6 +150,8 @@ async function ensureHaForm(timeoutMs = 4000): Promise<boolean> {
 }
 
 const nonce = () => Math.random().toString(36).slice(2, 10);
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
 
 export class SalonCardEditor extends LitElement {
   static properties = {
@@ -747,7 +750,12 @@ export class SalonCardEditor extends LitElement {
             : key === "climate"
               ? [{ name: "type", selector: { select: { mode: "dropdown", options: [{ value: "auto", label: t("editor.unit_auto") }, { value: "ac", label: t("editor.unit_ac") }, { value: "heater", label: t("editor.unit_heater") }] } } }]
               : key === "switches"
-                ? [{ name: "device_tap", selector: { select: { mode: "dropdown", options: [{ value: "default", label: t("editor.tap_default") }, { value: "panel", label: t("editor.tap_panel") }, { value: "toggle", label: t("editor.tap_toggle") }] } } }]
+                ? [
+                    { name: "device_tap", selector: { select: { mode: "dropdown", options: [{ value: "default", label: t("editor.tap_default") }, { value: "panel", label: t("editor.tap_panel") }, { value: "toggle", label: t("editor.tap_toggle") }] } } },
+                    ...(entity.startsWith("fan.")
+                      ? []
+                      : [{ name: "switch_style", selector: { select: { mode: "dropdown", options: [{ value: "plug", label: t("editor.style_plug") }, { value: "xmas_tree", label: t("editor.style_xmas_tree") }, { value: "xmas_lights", label: t("editor.style_xmas_lights") }] } } } as FieldSchema]),
+                  ]
                 : key === "openings"
                   ? [
                       {
@@ -775,15 +783,17 @@ export class SalonCardEditor extends LitElement {
             ? this.nameOf(entity)
             : key;
         const p = Array.isArray(d.position) ? (d.position as number[]) : undefined;
+        // Christmas lights outside the house: walls, stars and reindeer are written in YAML
+        const outside = key === "switches" && d.style === "xmas_lights";
         return html`<div class="light device-row">
           <div class="light-head">
-            <span class="lname"><b>${name}</b><small>${placeLabel(place)}${virtual ? ` · ${t("editor.virtual_only")}` : ""}</small></span>
+            <span class="lname"><b>${name}</b><small>${outside ? t("editor.place_outside", { walls: (Array.isArray(d.walls) ? (d.walls as string[]) : []).map(wall).join(", ") }) : placeLabel(place)}${virtual ? ` · ${t("editor.virtual_only")}` : ""}</small></span>
             <button class="btn ghost" aria-label=${t("editor.remove_x", { name })} @click=${() => this.emit(removeDevice(this._raw, key, i))}>${t("editor.remove")}</button>
           </div>
           ${this.form(
             [
               virtual ? { name: "virtual_name", selector: { text: {} } } : { name: "device_entity", selector: { entity: { domain: [...domains] } }, required: true },
-              { name: "place", selector: { select: { mode: "dropdown", options: placeOptions } } },
+              ...(outside ? [] : [{ name: "place", selector: { select: { mode: "dropdown", options: placeOptions } } } as FieldSchema]),
               ...extra,
             ],
             {
@@ -791,7 +801,7 @@ export class SalonCardEditor extends LitElement {
               place,
               ...(key === "covers" ? { style: d.style ?? "blind" } : {}),
               ...(key === "climate" ? { type: d.type ?? "auto" } : {}),
-              ...(key === "switches" ? { device_tap: d.tap_action ?? "default" } : {}),
+              ...(key === "switches" ? { device_tap: d.tap_action ?? "default", switch_style: d.style === "xmas_tree" || d.style === "xmas_lights" ? d.style : "plug" } : {}),
               ...(key === "openings" ? { opening_style: d.style ?? "default", open_amount: typeof d.open_amount === "number" ? d.open_amount : 1 } : {}),
             },
             (v) => {
@@ -802,6 +812,15 @@ export class SalonCardEditor extends LitElement {
               if (key === "covers" && v.style !== (d.style ?? "blind")) patch.style = v.style === "curtain" ? "curtain" : undefined;
               if (key === "climate" && v.type !== (d.type ?? "auto")) patch.type = v.type === "ac" || v.type === "heater" ? v.type : undefined;
               if (key === "switches" && v.device_tap !== (d.tap_action ?? "default")) patch.tap_action = v.device_tap === "panel" || v.device_tap === "toggle" ? v.device_tap : undefined;
+              const style = d.style === "xmas_tree" || d.style === "xmas_lights" ? d.style : "plug";
+              if (key === "switches" && v.switch_style !== undefined && v.switch_style !== style) {
+                if (v.switch_style === "xmas_lights") Object.assign(patch, { style: "xmas_lights", walls: ["south"], position: undefined, furniture: undefined });
+                else {
+                  patch.style = v.switch_style === "xmas_tree" ? "xmas_tree" : undefined;
+                  // back inside the room from the eaves: a point in the middle of the floor
+                  if (style === "xmas_lights") Object.assign(patch, { walls: undefined, stars: undefined, reindeer: undefined, position: [round2(room.size.length / 2), round2(room.size.depth / 2), 0] });
+                }
+              }
               if (key === "openings" && v.opening_style !== (d.style ?? "default")) patch.style = v.opening_style === "swing" || v.opening_style === "slide" ? v.opening_style : undefined;
               if (key === "openings" && entity.startsWith("binary_sensor.") && typeof v.open_amount === "number" && v.open_amount !== (d.open_amount ?? 1)) patch.open_amount = v.open_amount >= 1 ? undefined : v.open_amount;
               if (Object.keys(patch).length) this.emit(updateDevice(this._raw, key, i, patch, room));
