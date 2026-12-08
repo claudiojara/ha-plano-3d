@@ -50,7 +50,7 @@ import { dustCount, groundGlow, makeFlight, ribbonStrip, sleighScale, type Fligh
 import { canSwap, keepTrack, ModelCache, sleighModelUrl } from "./sleigh-model";
 import { crossed, exitFx, finaleFlash, finaleSpot, glowLevel, rainOn, WAVE_K } from "./sleigh-fx";
 import { GIFT_COLORS, giftBoxes, RIBBON_COLORS, SLEIGH_MS } from "./xmas";
-import { giftAt, handOffset, planThrow, RELEASE_K, THROW_K, throwArmTime, THROWN_GIFT, type GiftThrow } from "./gift-throw";
+import { giftAt, handOffset, openSides, planThrow, RELEASE_K, THROW_K, throwArmTime, THROWN_GIFT, type GiftThrow } from "./gift-throw";
 import { VERSION } from "./version";
 
 interface SleighModel {
@@ -541,7 +541,8 @@ export class SleighLayer {
     }
     if (!toss.plan) {
       const p = this.hand();
-      toss.plan = planThrow([p.x, p.y, p.z], spot.pos, this.room, spot.pos[1] + (THROWN_GIFT.h / 2) * spot.scale);
+      const room = { ...this.room, open: openSides(this.view!.camera, this.room) };
+      toss.plan = planThrow([p.x, p.y, p.z], spot.pos, room, spot.pos[1] + (THROWN_GIFT.h / 2) * spot.scale);
       toss.launchK = k;
     }
     const s = giftAt(k, toss.plan, toss.launchK);

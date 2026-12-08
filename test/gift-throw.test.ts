@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { giftAt, planThrow, RELEASE_K, THROW_K, throwArmTime, THROWN_GIFT, THROW_SPOT } from "../src/gift-throw";
+import { giftAt, openSides, planThrow, RELEASE_K, THROW_K, throwArmTime, THROWN_GIFT, THROW_SPOT } from "../src/gift-throw";
 import { FINALE_K, giftLayout, SLEIGH_MS } from "../src/xmas";
 import { WAVE_K } from "../src/sleigh-fx";
 
@@ -107,6 +107,27 @@ describe("the gift's flight", () => {
       }
     });
   });
+  describe("from the camera's side, through the cut-away wall (real HA, 0.9.2's throw)", () => {
+    // measured in HA: the mitten at the release, in front of the near wall (z > depth/2) and over its top
+    const from: [number, number, number] = [1.349, 3.027, 3.319];
+    const land: [number, number, number] = [0.817, 0, 1.372];
+    const plan = planThrow(from, land, { ...ROOM, open: ["z+"] }, REST);
+    const pts = Array.from({ length: 401 }, (_, i) => plan.at((i / 400) * plan.duration).pos);
+    it("does not hop the near wall (it is faded out): a short toss straight down to the spot", () => {
+      expect(Math.max(...pts.map((p) => p[1]))).toBeLessThan(from[1] + 0.5);
+      expect(plan.duration).toBeLessThan(2);
+      expect(pts[400]![2]).toBeCloseTo(land[2], 5);
+    });
+    it("still hops a standing wall", () => {
+      const closed = planThrow(from, land, ROOM, REST);
+      let prev = closed.at(0).pos;
+      for (let i = 1; i <= 400; i++) {
+        const p = closed.at((i / 400) * closed.duration).pos;
+        if (!inside(prev) && inside(p)) expect(p[1]).toBeGreaterThan(ROOM.height);
+        prev = p;
+      }
+    });
+  });
   it("bounces softly once on the floor, then stays", () => {
     const plan = planThrow([0.5, 3, 0.2], LAND, ROOM, REST);
     const hit = plan.at(plan.duration);
@@ -117,6 +138,14 @@ describe("the gift's flight", () => {
     expect(peak).toBeLessThan(0.12);
     expect(plan.at(plan.duration + 1).pos[1]).toBeCloseTo(REST, 5);
     expect(plan.at(plan.duration - 0.01).landed).toBe(false);
+  });
+});
+
+describe("openSides", () => {
+  it("are the walls the camera is beyond (the cutaway fades them)", () => {
+    expect(openSides([0, 7, 9], ROOM)).toEqual(["z+"]);
+    expect(openSides([-6, 7, -3], ROOM)).toEqual(["x-", "z-"]);
+    expect(openSides([0, 7, 0], ROOM)).toEqual([]);
   });
 });
 

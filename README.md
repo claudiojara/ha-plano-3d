@@ -1432,7 +1432,7 @@ sirven como interruptor común). Con el modo encendido:
   centro de la sala), cae una lluvia de destellos y la estrella da un fogonazo; el 25 los regalos se abren en ese
   instante y no antes (la ráfaga dorada de violet-fall-card se sincroniza con `burst_delay=9000`). Con árbol, quien
   conduce levanta el brazo con un regalo en la mano y lo lanza desde donde va el trineo en ese instante: sube un poco,
-  cae en un solo arco continuo girando (si se lanza desde fuera, entra por encima de los muros) hasta un hueco junto
+  cae en un solo arco continuo girando (si se lanza desde fuera, entra por encima de los muros en pie; por el lado recortado hacia la cámara entra directo) hasta un hueco junto
   al árbol (frente a la cámara, fuera de las ramas y dentro del alcance de la pila), rebota suave y queda ahí con un destello hasta desvanecerse antes del final; no cambia los regalos del día. Al final el trineo
   se encoge en un punto de luz que estalla en una estrella de cuatro puntas. Si hay un reno en el techo
   (`xmas_lights` con `reindeer`), al paso cercano del trineo se levanta sobre las patas traseras, saluda con una pata

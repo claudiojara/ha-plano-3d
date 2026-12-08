@@ -6,3 +6,4 @@ shots/
 .DS_Store
 demo-dist/
 .impeccable/review/
+scripts/.tmp-*

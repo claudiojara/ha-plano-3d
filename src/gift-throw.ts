@@ -36,10 +36,25 @@ export const THROW_SPOT = { x: Math.cos(SPOT_A) * SPOT_R, z: Math.sin(SPOT_A) * 
 /** The thrown present (palette indexes as giftLayout: red paper, gold ribbon). */
 export const THROWN_GIFT: GiftSpot = { ...THROW_SPOT, y: 0, w: 0.13, h: 0.1, d: 0.11, rot: 0.35, color: 0, ribbon: 0 };
 
+/** A side wall of the room: x− / x+ (its length's ends), z− / z+ (its depth's ends). */
+export type Side = "x-" | "x+" | "z-" | "z+";
+
 export interface ThrowRoom {
   length: number;
   depth: number;
   height: number;
+  /** walls cut away (faded out: the camera is beyond them); the present may come in through them at any height */
+  open?: readonly Side[];
+}
+
+/** The walls the camera is beyond (the scene fades them out, as its cutaway does): the room is open on those sides. */
+export function openSides(camera: V3, room: { length: number; depth: number }): Side[] {
+  const out: Side[] = [];
+  if (camera[0] > room.length / 2) out.push("x+");
+  if (camera[0] < -room.length / 2) out.push("x-");
+  if (camera[2] > room.depth / 2) out.push("z+");
+  if (camera[2] < -room.depth / 2) out.push("z-");
+  return out;
 }
 
 export interface GiftPose {
@@ -72,11 +87,16 @@ const SPIN_Y = 1.2;
 /**
  * The toss from `from` (the hand) to `land` (floor point; it rests with its centre at `restY`): one ballistic arc
  * (straight and even over the floor, a parabola in height under `G`), the shortest that lifts at least LIFT over the
- * hand and, thrown from outside, enters the room above the walls.
+ * hand and, thrown from outside, enters the room above any standing wall (a cut-away one, faded out towards the
+ * camera, is crossed at any height).
  */
 export function planThrow(from: V3, land: V3, room: ThrowRoom, restY: number): GiftThrow {
   const [x0, y0, z0] = from;
   const inside = (x: number, z: number) => Math.abs(x) <= room.length / 2 && Math.abs(z) <= room.depth / 2;
+  const open = new Set(room.open ?? []);
+  /** the side crossed coming in from (x, z), outside: open when every wall it is beyond is cut away */
+  const openFrom = (x: number, z: number) =>
+    (Math.abs(x) <= room.length / 2 || open.has(x > 0 ? "x+" : "x-")) && (Math.abs(z) <= room.depth / 2 || open.has(z > 0 ? "z+" : "z-"));
   const top = room.height + CLEAR;
   const arc = (T: number) => {
     const a = (G * T * T) / 2;
@@ -85,13 +105,16 @@ export function planThrow(from: V3, land: V3, room: ThrowRoom, restY: number): G
   const fits = (T: number) => {
     const y = arc(T);
     let peak = y0;
-    let was = inside(x0, z0);
+    let px = x0;
+    let pz = z0;
     for (let i = 1; i <= 200; i++) {
       const u = i / 200;
       peak = Math.max(peak, y(u));
-      const now = inside(x0 + (land[0] - x0) * u, z0 + (land[2] - z0) * u);
-      if (now && !was && y(u) < top) return false;
-      was = now;
+      const x = x0 + (land[0] - x0) * u;
+      const z = z0 + (land[2] - z0) * u;
+      if (inside(x, z) && !inside(px, pz) && y(u) < top && !openFrom(px, pz)) return false;
+      px = x;
+      pz = z;
     }
     return peak >= y0 + LIFT;
   };
