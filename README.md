@@ -1161,7 +1161,9 @@ además:
 Solo aquí, un botón puede saltar a la siguiente canción: `service: media_player.media_next_track` con uno o varios
 parlantes en `target.entity_id` (actúa sobre el primero que esté reproduciendo, por ejemplo un grupo y, si no suena,
 el parlante solo). Aparece solo mientras uno de ellos reproduce y muestra la canción que suena: a su lado en
-escritorio, en una línea bajo la fila en el teléfono.
+escritorio, en una línea bajo la fila en el teléfono. Sin ese botón, con el modo Navidad encendido, la fila muestra la
+canción de `xmas.music` mientras suena, leída de sus atributos `media_title` y `media_artist` (sirve también un
+`binary_sensor` que los traiga, p. ej. uno espejado desde otra casa).
 
 Un botón de script se enciende (color de acento y tres barras que se mueven) mientras el script corre o mientras su
 `active` está encendido; entonces un toque lo detiene (`stop_with` si lo tiene, si no `script.turn_off`). Las escenas
@@ -1473,6 +1475,7 @@ xmas:
   entity: input_boolean.modo_navidad           # input_boolean, switch o binary_sensor: el modo sigue su "on"
   music: media_player.living              # opcional; con él en playing, las luces de Navidad laten con la música
   # music: binary_sensor.musica_navidad   # alternativa: un binary_sensor en on mientras suena la música
+  #                                        # (con media_title / media_artist, la fila rápida muestra la canción)
   halos: [light.lampara_tv, light.lampara_comedor]  # opcional; luces cuyo halo late con ellas (encendidas mientras suena)
   moment: input_button.trineo              # opcional; cada pulsación hace cruzar el trineo sobre el techo
   live_color: sensor.colores_en_vivo        # opcional; color real de las luces de halos mientras suena la música

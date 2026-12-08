@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/layout";
-import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, MOMENT_FRESH_MS, musicPlaying, resolveXmas, giftsDuringMoment, awaitingMoment, FINALE_K, SLEIGH_MS, treeScale, xmasOn } from "../src/xmas";
+import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, MOMENT_FRESH_MS, musicNow, musicPlaying, resolveXmas, giftsDuringMoment, awaitingMoment, FINALE_K, SLEIGH_MS, treeScale, xmasOn } from "../src/xmas";
 
 const at = (iso: string) => new Date(iso);
 const CL = "America/Santiago";
@@ -295,5 +295,22 @@ describe("musicPlaying", () => {
   it("nothing plays without the entity or without music", () => {
     expect(musicPlaying("binary_sensor.b", {})).toBe(false);
     expect(musicPlaying(undefined, { "binary_sensor.b": { state: "on" } })).toBe(false);
+  });
+});
+
+describe("musicNow", () => {
+  const song = { media_title: "Silent Night", media_artist: "A Choir" };
+  it("the song of the music entity while it plays, from its media_title / media_artist (any domain)", () => {
+    expect(musicNow("media_player.m", { "media_player.m": { state: "playing", attributes: song } })).toEqual({ title: "Silent Night", artist: "A Choir" });
+    expect(musicNow("binary_sensor.b", { "binary_sensor.b": { state: "on", attributes: song } })).toEqual({ title: "Silent Night", artist: "A Choir" });
+  });
+  it("the title alone without an artist", () => {
+    expect(musicNow("binary_sensor.b", { "binary_sensor.b": { state: "on", attributes: { media_title: "Silent Night", media_artist: " " } } })).toEqual({ title: "Silent Night" });
+  });
+  it("null while it does not play, without a title, or without music", () => {
+    expect(musicNow("binary_sensor.b", { "binary_sensor.b": { state: "off", attributes: song } })).toBeNull();
+    expect(musicNow("binary_sensor.b", { "binary_sensor.b": { state: "on", attributes: { media_title: null } } })).toBeNull();
+    expect(musicNow("binary_sensor.b", { "binary_sensor.b": { state: "on" } })).toBeNull();
+    expect(musicNow(undefined, {})).toBeNull();
   });
 });

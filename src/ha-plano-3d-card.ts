@@ -30,7 +30,7 @@ import { funParts, type FunParts } from "./fun";
 import { residentGoal, spotFor, type Goal } from "./residents";
 import { canPaint, restoreCalls, RouletteRun, snapshotLights, spinPlan, type LightSnapshot, type RouletteView } from "./roulette";
 import { seasonShown } from "./season";
-import { awaitingMoment, countdown, dayKey, FINALE_K, formatClock, giftsDuringMoment, giftsFor, SLEIGH_MS, xmasOn, type Countdown, countdownLive, momentFired, musicPlaying } from "./xmas";
+import { awaitingMoment, countdown, dayKey, FINALE_K, formatClock, giftsDuringMoment, giftsFor, SLEIGH_MS, xmasOn, type Countdown, countdownLive, momentFired, musicNow, musicPlaying } from "./xmas";
 import { shouldPreload } from "./sleigh-model";
 import { SIMON_COLORS, SimonGame, SimonRunner, simonPads } from "./simon";
 import type { SimCall } from "./simulation";
@@ -2911,7 +2911,10 @@ export class HaSalon3dCard extends LitElement {
     </div>`;
   }
 
-  /** The song a shown track-skip button would skip (null when none plays). */
+  /**
+   * The song a shown track-skip button would skip; else, in Christmas mode, the song of `xmas.music` (its
+   * media_title / media_artist while it plays, e.g. a mirrored binary_sensor in a house with no skip). Null: none.
+   */
   private quickNow(): NowPlaying | null {
     const q = this._config?.quickActions;
     if (!q || this._replay) return null;
@@ -2919,7 +2922,7 @@ export class HaSalon3dCard extends LitElement {
       const n = quickVisible(a, this.states) ? quickSong(a, this.states) : null;
       if (n) return n;
     }
-    return null;
+    return this.xmasActive() ? musicNow(this._config?.xmas?.music, this.states) : null;
   }
 
   /**

@@ -80,6 +80,19 @@ export function musicPlaying(music: string | undefined, states: Record<string, {
   return states[music]?.state === (music.startsWith("binary_sensor.") ? "on" : "playing");
 }
 
+/**
+ * The song the Christmas music plays: the `music` entity's media_title / media_artist while it plays, whatever its
+ * domain (a mirrored binary_sensor can carry them as attributes). Null while it does not play or has no title.
+ */
+export function musicNow(music: string | undefined, states: Record<string, { state: string; attributes?: Record<string, unknown> } | undefined>): { title: string; artist?: string } | null {
+  if (!music || !musicPlaying(music, states)) return null;
+  const a = states[music]?.attributes ?? {};
+  const title = typeof a.media_title === "string" ? a.media_title.trim() : "";
+  if (!title) return null;
+  const artist = typeof a.media_artist === "string" ? a.media_artist.trim() : "";
+  return artist ? { title, artist } : { title };
+}
+
 /** Is the mode on: the entity's explicit "on", or (without one) a date between 1 and 30 Dec. */
 export function xmasOn(cfg: XmasConfig | null, states: Record<string, { state: string } | undefined>, date: Date, timeZone?: string): boolean {
   if (!cfg) return false;
