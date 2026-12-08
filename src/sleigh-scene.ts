@@ -26,6 +26,7 @@ import {
   Group,
   IcosahedronGeometry,
   LoopOnce,
+  MeshLambertMaterial,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -46,7 +47,8 @@ import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { dustCount, groundGlow, makeFlight, ribbonStrip, sleighScale, type Flight, type FlightRoom, type FlightView, type V3 } from "./sleigh-path";
 import { canSwap, keepTrack, ModelCache, sleighModelUrl } from "./sleigh-model";
 import { crossed, exitFx, finaleFlash, finaleSpot, glowLevel, rainOn, WAVE_K } from "./sleigh-fx";
-import { SLEIGH_MS } from "./xmas";
+import { GIFT_COLORS, giftBoxes, RIBBON_COLORS, SLEIGH_MS } from "./xmas";
+import { giftAt, planThrow, RELEASE_K, throwArmTime, THROWN_GIFT, type GiftThrow } from "./gift-throw";
 import { VERSION } from "./version";
 
 interface SleighModel {
@@ -229,6 +231,13 @@ export class SleighLayer {
   private scale = 1;
   /** still: hides the hovering sleigh after SLEIGH_MS (no animation loop spins meanwhile) */
   private stillTimer?: ReturnType<typeof setTimeout>;
+  /** the present thrown from the sack after the finale (a closed box, as the pile's) and its landing sparkle */
+  private gift?: Group;
+  private landFlash?: Sprite;
+  /** where this flight's present lands (none: still, or no tree) and its arc, planned at the release */
+  private toss?: { spot: { pos: V3; yaw: number; scale: number }; plan?: GiftThrow };
+  /** the wave clip is posing the throw */
+  private throwing = false;
   /** the model's clone, made once and flown again on every launch */
   private modelBody?: { holder: Group; length: number };
 
@@ -253,8 +262,9 @@ export class SleighLayer {
   /**
    * Sends the sleigh (again, from the start), framed from `view`. `still`: no motion, it hovers in the middle.
    * `treeTop`: the Christmas tree's star (world), where the finale rains; omitted: over the middle of the room.
+   * `land`: where the thrown present lands beside the tree (DeviceLayer.throwSpot); omitted: nothing is thrown.
    */
-  fly(now: number, still: boolean, view: FlightView, treeTop?: V3) {
+  fly(now: number, still: boolean, view: FlightView, treeTop?: V3, land?: { pos: V3; yaw: number; scale: number }) {
     this.build();
     this.start = now;
     this.still = still;
@@ -277,6 +287,9 @@ export class SleighLayer {
     this.ribbon!.visible = !still;
     this.glow!.visible = this.shade!.visible = !still;
     this.flash!.visible = this.star!.visible = false;
+    this.gift!.visible = this.landFlash!.visible = false;
+    this.toss = !still && land ? { spot: land } : undefined;
+    this.throwing = false;
     this.place(still ? 0.4 : 0);
     this.paintLights(now, still ? 0.4 : 0);
     clearTimeout(this.stillTimer);
@@ -305,7 +318,7 @@ export class SleighLayer {
     if (this.root?.visible) return;
     this.build();
     if (MODEL.ready) this.useModel(MODEL.ready);
-    const parts = [this.root, this.dust, this.ribbon, this.glow, this.shade, this.lights, this.flash, this.star];
+    const parts = [this.root, this.dust, this.ribbon, this.glow, this.shade, this.lights, this.flash, this.star, this.gift, this.landFlash];
     for (const o of parts) if (o) o.visible = true;
     try {
       compile();
@@ -316,7 +329,7 @@ export class SleighLayer {
 
   stop() {
     clearTimeout(this.stillTimer);
-    for (const o of [this.root, this.dust, this.ribbon, this.glow, this.shade, this.lights, this.flash]) if (o) o.visible = false;
+    for (const o of [this.root, this.dust, this.ribbon, this.glow, this.shade, this.lights, this.flash, this.gift, this.landFlash]) if (o) o.visible = false;
   }
 
   /** ~30 fps while flying. */
@@ -334,6 +347,7 @@ export class SleighLayer {
     this.place(k);
     const b = this.body!;
     if (b.wave && crossed(this.prevK, k, WAVE_K)) b.wave.reset().fadeIn(0.25).play();
+    this.poseThrow(k);
     this.prevK = k;
     if (b.mixer && b.trot) {
       b.trot.timeScale = Math.min(2.5, Math.max(0.5, this.flight!.pose(k).speed));
@@ -345,6 +359,7 @@ export class SleighLayer {
     this.paintFinale(k);
     if (exitFx(k).body > 0) this.emit(now);
     if (rainOn(k)) this.rain(now, dt);
+    this.paintGift(k);
     this.paintDust(now);
     return { draw: true, keep: true };
   }
@@ -356,6 +371,15 @@ export class SleighLayer {
     (this.spark?.material as SpriteMaterial | undefined)?.dispose();
     (this.star?.material as SpriteMaterial | undefined)?.dispose();
     this.starTex?.dispose();
+    (this.landFlash?.material as SpriteMaterial | undefined)?.dispose();
+    this.gift?.traverse((o) => {
+      const m = o as Mesh;
+      m.geometry?.dispose();
+      (m.material as { dispose?: () => void } | undefined)?.dispose?.();
+    });
+    this.gift?.removeFromParent();
+    this.landFlash?.removeFromParent();
+    this.gift = this.landFlash = undefined;
     for (const o of [this.root, this.dust, this.ribbon, this.glow, this.shade, this.lights, this.flash]) {
       if (!o) continue;
       o.removeFromParent();
@@ -437,6 +461,64 @@ export class SleighLayer {
     };
     this.lights = add(new Points(lg, lm));
     this.lights.renderOrder = 4;
+    // the thrown present: the pile's closed box, centred (it spins about its middle), and its landing sparkle
+    this.gift = add(new Group());
+    const g = { ...THROWN_GIFT, x: 0, z: 0, y: -THROWN_GIFT.h / 2 };
+    for (const bx of giftBoxes(g, false)) {
+      const color = bx.kind === "ribbon" ? RIBBON_COLORS[g.ribbon]! : GIFT_COLORS[g.color]!;
+      const m = new Mesh(new BoxGeometry(...bx.size).rotateY(bx.rot).translate(...bx.pos), new MeshLambertMaterial({ color, emissive: new Color(color).multiplyScalar(0.12), flatShading: true, transparent: true }));
+      m.raycast = () => {};
+      this.gift.add(m);
+    }
+    this.landFlash = add(new Sprite(starMat()));
+    this.landFlash.renderOrder = 3;
+  }
+
+  /** The throw: the wave clip posed by hand (its rise until the release, its lowering after it). */
+  private poseThrow(k: number) {
+    const wave = this.body?.wave;
+    if (!wave || !this.toss) return;
+    const t = throwArmTime(k);
+    if (t === undefined) {
+      if (this.throwing) wave.stop();
+      this.throwing = false;
+      return;
+    }
+    if (!this.throwing) wave.reset().play();
+    this.throwing = true;
+    wave.paused = true;
+    wave.time = t;
+  }
+
+  /** The thrown present: planned when it leaves the hand, flying, bouncing, resting with a sparkle, fading out. */
+  private paintGift(k: number) {
+    const toss = this.toss;
+    const gift = this.gift!;
+    if (!toss || k < RELEASE_K) {
+      gift.visible = this.landFlash!.visible = false;
+      return;
+    }
+    const { spot } = toss;
+    if (!toss.plan) {
+      const hand = this.body?.holder.getObjectByName("arm_r") ?? this.body?.holder.getObjectByName("sack") ?? this.root!;
+      const p = hand.getWorldPosition(new Vector3());
+      toss.plan = planThrow([p.x, p.y, p.z], spot.pos, this.room, spot.pos[1] + (THROWN_GIFT.h / 2) * spot.scale);
+    }
+    const s = giftAt(k, toss.plan);
+    gift.visible = s.visible;
+    if (gift.visible) {
+      gift.position.set(...s.pos);
+      gift.rotation.set(s.rot[0], spot.yaw + s.rot[1], s.rot[2]);
+      gift.scale.setScalar(spot.scale);
+      for (const c of gift.children) ((c as Mesh).material as MeshLambertMaterial).opacity = s.opacity;
+    }
+    const f = this.landFlash!;
+    f.visible = s.sparkle > 0.01;
+    if (f.visible) {
+      f.position.set(spot.pos[0], spot.pos[1] + 0.12 * spot.scale, spot.pos[2]);
+      f.scale.setScalar((0.35 + 0.5 * (1 - s.sparkle)) * spot.scale);
+      (f.material as SpriteMaterial).opacity = s.sparkle;
+    }
   }
 
   private setBody(b: { holder: Group; length: number }, model: boolean, clips: AnimationClip[] = []) {

@@ -44,6 +44,7 @@ import type { RoomPosition } from "./types";
 import { bounceScale, BOUNCE_MS } from "./feedback";
 import { bulbLevel, FAST_SPEED, stepMs, type PulseMode } from "./pulse";
 import { reindeerPose } from "./reindeer-wave";
+import { THROW_SPOT } from "./gift-throw";
 import { GIFT_COLORS, giftBoxes, giftLayout, RIBBON_COLORS, treeScale, type GiftBox, type Gifts, type GiftSpot } from "./xmas";
 
 /** how far a device on a cut-away wall fades (the wall itself goes to 0.07) */
@@ -642,6 +643,20 @@ export class DeviceLayer {
       if (rig.gifts) {
         rig.root.updateWorldMatrix(true, false);
         return rig.root.localToWorld(new Vector3(0, 1.6, 0));
+      }
+    return undefined;
+  }
+
+  /**
+   * Where the sleigh's thrown present lands beside the first Christmas tree: the floor point (world), the tree's turn
+   * and its width scale (the present is sized as the pile's); undefined without a tree.
+   */
+  throwSpot(): { pos: [number, number, number]; yaw: number; scale: number } | undefined {
+    for (const rig of this.rigs.values())
+      if (rig.gifts) {
+        rig.gifts.updateWorldMatrix(true, false);
+        const p = rig.gifts.localToWorld(new Vector3(THROW_SPOT.x, 0, THROW_SPOT.z));
+        return { pos: [p.x, p.y, p.z], yaw: rig.root.rotation.y, scale: rig.root.scale.x };
       }
     return undefined;
   }

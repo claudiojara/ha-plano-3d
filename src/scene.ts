@@ -783,7 +783,7 @@ export class SalonScene {
     const p = this.camera.position;
     const t = this.controls.target;
     const top = this.devices.treeTop();
-    this.sleigh.fly(this.now(), still, { camera: [p.x, p.y, p.z], target: [t.x, t.y, t.z], right: [right.x, right.y, right.z], fov: this.camera.fov, aspect: this.camera.aspect }, top && [top.x, top.y, top.z]);
+    this.sleigh.fly(this.now(), still, { camera: [p.x, p.y, p.z], target: [t.x, t.y, t.z], right: [right.x, right.y, right.z], fov: this.camera.fov, aspect: this.camera.aspect }, top && [top.x, top.y, top.z], this.devices.throwSpot());
     this.requestRender();
     this.schedule();
   }
