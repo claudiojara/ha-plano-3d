@@ -39,7 +39,7 @@ import { TV_SHOWS, tvLightCall } from "./tv-shows";
 import { CAMERA_TV_ID, CameraFeed, cameraName, openCameraStream, selectTv, type CameraStatus } from "./tv-camera";
 import { REAL_TV_ID, drawNowPlaying, hasRemote, keyToRemote, mediaCall, mediaControls, nowPlaying, powerOnCall, remoteCall, type MediaAction, type RemoteKey } from "./tv-media";
 import { formatNumber, formatValue, readingView } from "./readings";
-import { quickActive, quickTap, type QuickAction } from "./quick-actions";
+import { isServiceQuick, nowPlaying as quickSong, quickActive, quickFits, quickTap, quickTarget, quickVisible, type NowPlaying, type QuickAction } from "./quick-actions";
 import { panelFit, stageStyle, type PanelFit } from "./panel-fit";
 import { GENERIC_ROOM, eventSupported, roomSupports } from "./room-config";
 import { LiveScheduler, liveBlocked, liveEvents, liveIcon, type LiveContext, type LiveEvent } from "./live-mode";
@@ -76,7 +76,7 @@ import { buildDayFile, dayDuration, dayFileName, dayTimeAt, replayFromFile, type
 import { canRecord, DayRecorder, downloadBlob, opaqueColor, overlayText } from "./day-video";
 import { parseTracks, PLAY_TICK_MS, PLAY_TICK_REDUCED_MS, playNext, REPLAY_HOURS, REPLAY_STEP_MS, replayRequests, ReplayStates, snapTime, sunAt, trackRows } from "./replay";
 
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 /** every text key (to check a computed key such as `weather.<state>` exists) */
 const TEXT_KEYS = DICTIONARIES.es;
 /** how long «Deshacer» stays up after a scene or a change from a panel (paused while pointed at or focused) */
@@ -130,6 +130,9 @@ export interface VideoFrame {
 }
 
 let videoMode = false;
+/** «Title · Artist» of the song playing. */
+const trackText = (n: NowPlaying) => (n.artist ? `${n.title} · ${n.artist}` : n.title);
+
 const reducedMotion = () => videoMode || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 interface Sheet {
@@ -228,6 +231,7 @@ export class HaSalon3dCard extends LitElement {
     _menu: { state: true },
     _night: { state: true },
     _compact: { state: true },
+    _stageW: { state: true },
     _flash: { state: true },
     _sheet: { state: true },
     _simon: { state: true },
@@ -332,6 +336,8 @@ export class HaSalon3dCard extends LitElement {
   declare _printPct: number;
   /** "Modo ahorro": 30 fps, pixel ratio 1, no orbit, sway or decorative animation */
   declare _ahorro: boolean;
+  /** the stage's width in px (0 until measured): lays out the quick_actions row on a phone */
+  declare _stageW: number;
   /** Day / night choice: auto (sun.sun), day or night; YAML default, per-browser override */
   declare _dayNight: DayNight;
   /** style chosen in this browser (or the YAML's), see blueprint.ts; what is drawn also depends on day/night */
@@ -415,6 +421,7 @@ export class HaSalon3dCard extends LitElement {
     this._style = "normal";
     this._viewMode = "3d";
     this._compact = false;
+    this._stageW = 0;
     this._sim = false;
     this._showAll = false;
     this._ambience = { ...NO_AMBIENCE };
@@ -1723,6 +1730,7 @@ export class HaSalon3dCard extends LitElement {
       this.resizeObs = new ResizeObserver(() => {
         scene.setSize(stage.clientWidth, stage.clientHeight);
         this._compact = stage.clientWidth < 520;
+        this._stageW = stage.clientWidth;
         this.placePanel();
       });
       this.resizeObs.observe(stage);
@@ -2317,7 +2325,7 @@ export class HaSalon3dCard extends LitElement {
     return html`
       <ha-card lang=${this.uiLang}>
         ${this._config.title ? html`<h1 class="title">${this._config.title}</h1>` : nothing}
-        <div class="stage ${this._night ? "night" : ""} ${this._ahorro ? "saving" : ""} ${this._sim ? "sim" : ""} ${this._compact ? "compact" : ""} ${this.hasBar() ? "" : "nobar"} ${this._config.quickActions ? "hasquick" : ""}" style=${stageStyle(this._config.height, this._fit)} @scroll=${this.onStageScroll}>
+        <div class="stage ${this._night ? "night" : ""} ${this._ahorro ? "saving" : ""} ${this._sim ? "sim" : ""} ${this._compact ? "compact" : ""} ${this.hasBar() ? "" : "nobar"} ${this._config.quickActions ? "hasquick" : ""} ${this.quickNow() ? "hasnow" : ""}" style=${stageStyle(this._config.height, this._fit)} @scroll=${this.onStageScroll}>
           <div class="gl"></div>
           ${this._ambience.vignette ? html`<div class="vignette" aria-hidden="true"></div>` : nothing}
           <div class="markers" role="group" aria-label=${this.t("card.lights_group")}>
@@ -2803,18 +2811,57 @@ export class HaSalon3dCard extends LitElement {
   /**
    * `quick_actions`: a row of buttons always over the room (no menu to open): top left beside the bar on a
    * desktop, along the top on a phone (its bar is at the bottom; the row scrolls sideways when it does not fit).
-   * A script button is lit while it runs or its `active` entity plays, and then a tap stops it.
+   * A script button is lit while it runs or its `active` entity plays, and then a tap stops it. On a phone the
+   * buttons are equal cells (icon over a label of up to two lines) filling the width, without the title; when
+   * there are too many for 64 px cells the row scrolls sideways (snapping, faded edges).
    */
   private renderQuick() {
     const q = this._config?.quickActions;
     if (!q || this._replay || (this._compact && this._selected)) return nothing;
-    return html`<div class="quick" role="group" aria-label=${q.title ?? this.t("quick.label")}>
-      ${q.title ? html`<span class="qtitle" aria-hidden="true">${q.icon ? html`<ha-icon class="qicon" .icon=${q.icon}></ha-icon>` : nothing}<span class="qtext">${q.title}</span></span>` : nothing}
-      ${q.items.map((a) => this.quickButton(a))}
+    const items = q.items.filter((a) => quickVisible(a, this.states));
+    if (!items.length) return nothing;
+    const layout = this._compact ? (quickFits(items.length, this._stageW) ? "grid" : "grid scroll") : "";
+    const now = this.quickNow();
+    return html`${now ? html`<div class="qnow" role="status"><ha-icon class="qicon" icon="mdi:music-note" aria-hidden="true"></ha-icon><span class="qnowtext">${trackText(now)}</span></div>` : nothing}<div class="quick ${layout}" role="group" aria-label=${q.title ?? this.t("quick.label")}>
+      ${q.title && !this._compact ? html`<span class="qtitle" aria-hidden="true">${q.icon ? html`<ha-icon class="qicon" .icon=${q.icon}></ha-icon>` : nothing}<span class="qtext">${q.title}</span></span>` : nothing}
+      ${items.map((a) => this.quickButton(a))}
     </div>`;
   }
 
+  /** The song a shown track-skip button would skip (null when none plays). */
+  private quickNow(): NowPlaying | null {
+    const q = this._config?.quickActions;
+    if (!q || this._replay) return null;
+    for (const a of q.items) {
+      const n = quickVisible(a, this.states) ? quickSong(a, this.states) : null;
+      if (n) return n;
+    }
+    return null;
+  }
+
+  /**
+   * A track skip: skips on the first of its players that is playing. Only its icon on a desktop (the row keeps
+   * its width), a cell with its name on a phone; the song playing shows on a line under the row (renderQuick).
+   */
+  private skipButton(a: QuickAction) {
+    const flash = this._flash === a.name;
+    return html`<button class="qa skip ${flash ? "flash" : ""}" title=${a.name} aria-label=${a.name} aria-busy=${flash ? "true" : nothing} @click=${() => this.skipTrack(a)}>
+      <span class="qico"><ha-icon class="qicon" .icon=${a.icon ?? "mdi:skip-next"} aria-hidden="true"></ha-icon></span>${this._compact ? html`<span class="qname">${a.name}</span>` : nothing}
+    </button>`;
+  }
+
+  private skipTrack(a: QuickAction) {
+    this.userActed();
+    if (this.simulator) return this.showError(this.t("card.not_simulated"));
+    this.callHa({ domain: "media_player", service: "media_next_track", data: { entity_id: quickTarget(a, this.states) } }).catch((e: Error) =>
+      this.showError(this.t("card.cant_start", { name: a.name, error: String(e?.message ?? e) })),
+    );
+    this._flash = a.name;
+    setTimeout(() => this._flash === a.name && (this._flash = undefined), 1500);
+  }
+
   private quickButton(a: QuickAction) {
+    if (!isServiceQuick(a)) return this.skipButton(a);
     const st = this.states;
     const on = quickActive(a, st);
     const stops = quickTap(a, st) === "stop";
@@ -2828,8 +2875,9 @@ export class HaSalon3dCard extends LitElement {
       aria-busy=${flash ? "true" : nothing}
       @click=${() => (quickTap(a, this.states) === "stop" ? this.stopAction(a) : this.runAction(a))}
     >
-      ${on ? html`<span class="qlive" aria-hidden="true"><i></i><i></i><i></i></span>` : nothing}
-      ${icon ? html`<ha-icon class="qicon" .icon=${icon} aria-hidden="true"></ha-icon>` : nothing}<span class="qname">${text}</span>
+      ${on || icon
+        ? html`<span class="qico">${on ? html`<span class="qlive" aria-hidden="true"><i></i><i></i><i></i></span>` : nothing}${icon ? html`<ha-icon class="qicon" .icon=${icon} aria-hidden="true"></ha-icon>` : nothing}</span>`
+        : nothing}<span class="qname">${text}</span>
     </button>`;
   }
 
@@ -3975,7 +4023,7 @@ export class HaSalon3dCard extends LitElement {
   private async makeRoomFor(entity: string): Promise<void> {
     if (this.simulator) return;
     // the quick buttons' scripts count too (a quick scene stops a running program like the menu does)
-    const prep = prepareFor(entity, [...this.actions(), ...(this._config?.quickActions?.items ?? [])], this.states, this.uiLang);
+    const prep = prepareFor(entity, [...this.actions(), ...(this._config?.quickActions?.items ?? []).filter(isServiceQuick)], this.states, this.uiLang);
     if (!prep) return;
     for (const c of prep.calls) await this.callHa(c);
     const listen = (fn: () => void) => {
@@ -7350,6 +7398,12 @@ export class HaSalon3dCard extends LitElement {
       -webkit-tap-highlight-color: transparent;
       transition: background-color 0.2s ease, color 0.2s ease;
     }
+    .qico {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+    }
     .qa .qicon {
       --mdc-icon-size: 18px;
       width: 18px;
@@ -7409,22 +7463,98 @@ export class HaSalon3dCard extends LitElement {
         transform: scaleY(1);
       }
     }
-    .stage.compact .quick {
+    /* phone: equal cells across the width, icon over a label of up to two lines (no title) */
+    .stage.compact .quick.grid {
       top: 8px;
       left: 8px;
       right: 8px;
       max-width: none;
-      width: fit-content;
-      margin: 0 auto;
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(64px, 1fr);
+      gap: 2px;
+      padding: 2px;
+      border-radius: 18px;
     }
-    .stage.compact .qa {
-      min-height: 44px;
+    .stage.compact .quick.grid .qa {
+      min-height: 58px;
+      min-width: 0;
+      padding: 7px 4px 6px;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      border-radius: 16px;
+      font-size: 11px;
+      line-height: 1.15;
+      white-space: normal;
+      text-align: center;
     }
-    .stage.compact .qtitle {
-      padding: 0 4px 0 10px;
+    .stage.compact .quick.grid .qico {
+      gap: 4px;
+      height: 20px;
     }
-    .stage.compact .qtitle .qtext {
-      display: none;
+    .stage.compact .quick.grid .qa .qicon {
+      --mdc-icon-size: 20px;
+      width: 20px;
+      height: 20px;
+    }
+    .stage.compact .quick.grid .qname {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      overflow-wrap: break-word;
+    }
+    /* a track skip: only its icon on a desktop */
+    .qa.skip {
+      padding: 0 10px;
+    }
+    /* the song playing (a shown track skip): a small line under the row, cut with an ellipsis (never scrolls) */
+    .qnow {
+      position: absolute;
+      top: 60px;
+      left: 14px;
+      z-index: 3;
+      max-width: min(420px, calc(100% - 28px));
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px 4px 8px;
+      border-radius: 999px;
+      background: rgba(20, 22, 28, 0.78);
+      color: #d9d5ce;
+      font: 500 11px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .qnow .qicon {
+      --mdc-icon-size: 14px;
+      width: 14px;
+      height: 14px;
+      flex: none;
+      color: var(--s3d-accent);
+    }
+    .qnowtext {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .stage.compact .qnow {
+      top: 80px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: calc(100% - 32px);
+    }
+    /* too many for 64 px cells: the row scrolls sideways, snapping to a button, its edges faded */
+    .stage.compact .quick.scroll {
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scroll-padding: 0 2px;
+      -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+      mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    }
+    .stage.compact .quick.scroll .qa {
+      scroll-snap-align: start;
     }
     /* what lives at the top left moves below the row */
     .stage.hasquick .simbadge,
@@ -7434,14 +7564,30 @@ export class HaSalon3dCard extends LitElement {
     }
     .stage.hasquick.compact .simbadge,
     .stage.hasquick.compact .toast {
-      top: 66px;
+      top: 78px;
+    }
+    .stage.hasquick.hasnow .simbadge,
+    .stage.hasquick.hasnow .tlegend,
+    .stage.hasquick.hasnow .toast {
+      top: 88px;
+    }
+    .stage.hasquick.compact.hasnow .simbadge,
+    .stage.hasquick.compact.hasnow .toast {
+      top: 108px;
     }
     .stage.hasquick.sim .tlegend,
     .stage.hasquick.sim .toast {
       top: 114px;
     }
     .stage.hasquick.compact.sim .toast {
-      top: 116px;
+      top: 128px;
+    }
+    .stage.hasquick.hasnow.sim .tlegend,
+    .stage.hasquick.hasnow.sim .toast {
+      top: 140px;
+    }
+    .stage.hasquick.compact.hasnow.sim .toast {
+      top: 154px;
     }
     @media (prefers-reduced-motion: reduce) {
       .qlive i {

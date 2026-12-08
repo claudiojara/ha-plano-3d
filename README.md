@@ -1141,14 +1141,21 @@ copia local, sin ejecutar el script ni enviar nada a Home Assistant (ver «Lo l�
 ### Acciones rápidas
 
 `quick_actions` pone una fila de botones siempre visible sobre la sala, sin abrir ningún menú: arriba a la izquierda
-junto a la barra en escritorio y a lo largo del borde superior en el teléfono (se desplaza de lado si no cabe). Sirve
+junto a la barra en escritorio y a lo ancho del borde superior en el teléfono, donde cada botón es una celda igual
+con el ícono sobre un texto de hasta dos líneas (si no caben en celdas de 64 px, la fila se desplaza de lado). Sirve
 para lo que se usa mucho en una temporada: las escenas de una celebración, una fiesta o un modo noche. Los botones
 aceptan las mismas claves que `actions` (escenas, scripts, `button.press`, `data`, `stop_with`, `fade`, `mode`) y
 además:
 
 - `active`: una entidad que enciende el botón mientras está `on` o `playing` (por ejemplo, el parlante donde suena la
   música que inicia el script);
-- `stop_name`: el texto del botón mientras está encendido (por defecto «Detener «nombre»»).
+- `stop_name`: el texto del botón mientras está encendido (por defecto «Detener «nombre»»);
+- `show_when`: una entidad (o una lista) con la que el botón solo aparece mientras está `on` o `playing`.
+
+Solo aquí, un botón puede saltar a la siguiente canción: `service: media_player.media_next_track` con uno o varios
+parlantes en `target.entity_id` (actúa sobre el primero que esté reproduciendo, por ejemplo un grupo y, si no suena,
+el parlante solo). Aparece solo mientras uno de ellos reproduce y muestra la canción que suena: a su lado en
+escritorio, en una línea bajo la fila en el teléfono.
 
 Un botón de script se enciende (color de acento y tres barras que se mueven) mientras el script corre o mientras su
 `active` está encendido; entonces un toque lo detiene (`stop_with` si lo tiene, si no `script.turn_off`). Las escenas
@@ -1156,7 +1163,7 @@ solo se ejecutan. Como en el menú, iniciar una acción detiene antes los otros 
 
 ```yaml
 quick_actions:
-  title: Navidad            # opcional; en el teléfono solo queda el ícono
+  title: Navidad            # opcional; no se muestra en el teléfono
   icon: mdi:pine-tree
   items:
     - name: Música navideña
@@ -1171,6 +1178,10 @@ quick_actions:
       service: scene.turn_on
       target: { entity_id: scene.navidad_clasica }
       data: { transition: 3 }
+    - name: Siguiente canción
+      icon: mdi:skip-next
+      service: media_player.media_next_track
+      target: { entity_id: [media_player.sala_luces, media_player.parlante_sala] }
 ```
 
 También vale una lista sin título (`quick_actions: [ ... ]`). Sin `quick_actions` no aparece nada. Se configura
