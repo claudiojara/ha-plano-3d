@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/layout";
-import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, MOMENT_FRESH_MS, resolveXmas, giftsDuringMoment, awaitingMoment, FINALE_K, SLEIGH_MS, treeScale, xmasOn } from "../src/xmas";
+import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, MOMENT_FRESH_MS, musicPlaying, resolveXmas, giftsDuringMoment, awaitingMoment, FINALE_K, SLEIGH_MS, treeScale, xmasOn } from "../src/xmas";
 
 const at = (iso: string) => new Date(iso);
 const CL = "America/Santiago";
@@ -251,5 +251,33 @@ describe("awaitingMoment", () => {
     const open = { count: 24, opened: true };
     expect(giftsDuringMoment(open, undefined, 10, true)).toEqual({ count: 24, opened: false });
     expect(giftsDuringMoment(open, 5, 5 + FINALE_K * SLEIGH_MS, true)).toEqual(open);
+  });
+});
+
+describe("resolveXmas: music as a binary_sensor", () => {
+  it("takes a binary_sensor that is on while the music plays (a mirrored house without media players)", () => {
+    expect(resolveXmas({ music: "binary_sensor.christmas_music" })).toEqual({ music: "binary_sensor.christmas_music" });
+  });
+  it("still rejects other domains", () => {
+    expect(() => resolveXmas({ music: "sensor.x" })).toThrow(/xmas.music/);
+    expect(() => resolveXmas({ music: "input_boolean.x" })).toThrow(/xmas.music/);
+  });
+});
+
+describe("musicPlaying", () => {
+  it("a media player plays only in playing", () => {
+    expect(musicPlaying("media_player.m", { "media_player.m": { state: "playing" } })).toBe(true);
+    expect(musicPlaying("media_player.m", { "media_player.m": { state: "paused" } })).toBe(false);
+    expect(musicPlaying("media_player.m", { "media_player.m": { state: "on" } })).toBe(false);
+  });
+  it("a binary_sensor plays while on", () => {
+    expect(musicPlaying("binary_sensor.b", { "binary_sensor.b": { state: "on" } })).toBe(true);
+    expect(musicPlaying("binary_sensor.b", { "binary_sensor.b": { state: "off" } })).toBe(false);
+    expect(musicPlaying("binary_sensor.b", { "binary_sensor.b": { state: "unavailable" } })).toBe(false);
+    expect(musicPlaying("binary_sensor.b", { "binary_sensor.b": { state: "playing" } })).toBe(false);
+  });
+  it("nothing plays without the entity or without music", () => {
+    expect(musicPlaying("binary_sensor.b", {})).toBe(false);
+    expect(musicPlaying(undefined, { "binary_sensor.b": { state: "on" } })).toBe(false);
   });
 });

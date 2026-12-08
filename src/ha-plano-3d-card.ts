@@ -30,7 +30,7 @@ import { funParts, type FunParts } from "./fun";
 import { residentGoal, spotFor, type Goal } from "./residents";
 import { canPaint, restoreCalls, RouletteRun, snapshotLights, spinPlan, type LightSnapshot, type RouletteView } from "./roulette";
 import { seasonShown } from "./season";
-import { awaitingMoment, countdown, dayKey, FINALE_K, formatClock, giftsDuringMoment, giftsFor, SLEIGH_MS, xmasOn, type Countdown, countdownLive, momentFired } from "./xmas";
+import { awaitingMoment, countdown, dayKey, FINALE_K, formatClock, giftsDuringMoment, giftsFor, SLEIGH_MS, xmasOn, type Countdown, countdownLive, momentFired, musicPlaying } from "./xmas";
 import { shouldPreload } from "./sleigh-model";
 import { SIMON_COLORS, SimonGame, SimonRunner, simonPads } from "./simon";
 import type { SimCall } from "./simulation";
@@ -4360,7 +4360,7 @@ export class HaSalon3dCard extends LitElement {
     this.pulseSource = live;
     const mode = pulseMode({
       on: this.xmasActive() && !this._replay && !this.videoDay,
-      playing: !!x.music && this.states[x.music]?.state === "playing",
+      playing: musicPlaying(x.music, this.states),
       motion: this.profile.decorativeMotion && !reducedMotion(),
       live: !!live,
     });
@@ -4409,7 +4409,7 @@ export class HaSalon3dCard extends LitElement {
 
   private haloPlaying(): boolean {
     const x = this._config?.xmas;
-    return !!x?.music && this.states[x.music]?.state === "playing" && this.xmasActive();
+    return musicPlaying(x?.music, this.states) && this.xmasActive();
   }
 
   /** What to draw for a light: its HA state, or an off `xmas.halos` light while the music plays (xmas-halos.ts). */

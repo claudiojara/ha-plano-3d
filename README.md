@@ -1414,7 +1414,9 @@ sirven como interruptor común). Con el modo encendido:
   el texto del chip (la escena 3D no se redibuja); a la medianoche de Home Assistant se actualizan los regalos. No se
   muestra al repetir el día ni al grabar un video.
 - Si la configuración tiene un `xmas_tree`, el arbolito de mesa de `seasonal:` se oculta en Navidad (no hay dos árboles).
-- **Luces al ritmo de la música** (`music:`): mientras ese reproductor está en `playing`, el árbol, las guirnaldas de
+- **Luces al ritmo de la música** (`music:`): mientras ese reproductor está en `playing` (o, si es un `binary_sensor`,
+  mientras está en `on`: sirve en una casa que ve la música solo por un sensor espejado, p. ej. un puente MQTT que no
+  transporta reproductores), el árbol, las guirnaldas de
   los aleros y las luces de la ventana (`xmas_tree`, `xmas_lights`, `xmas_window`) dejan el titileo lento y laten con
   la energía del cuadro en vivo de una tira WLED de la sala (la que la tarjeta ya dibuja en vivo), normalizada a su
   rango reciente y suavizada (sube rápido, baja más lento) para que no quede plana ni parpadee. Sin vista en vivo
@@ -1465,6 +1467,7 @@ xmas: true                                # por fecha: del 1 al 30 de diciembre 
 xmas:
   entity: input_boolean.modo_navidad           # input_boolean, switch o binary_sensor: el modo sigue su "on"
   music: media_player.living              # opcional; con él en playing, las luces de Navidad laten con la música
+  # music: binary_sensor.musica_navidad   # alternativa: un binary_sensor en on mientras suena la música
   halos: [light.lampara_tv, light.lampara_comedor]  # opcional; luces cuyo halo late con ellas (encendidas mientras suena)
   moment: input_button.trineo              # opcional; cada pulsación hace cruzar el trineo sobre el techo
   live_color: sensor.colores_en_vivo        # opcional; color real de las luces de halos mientras suena la música

@@ -5,14 +5,14 @@
  *
  * `xmas: true` follows the date (1-30 Dec, the same window as `seasonal: xmas`); `xmas: { entity }` follows an
  * on/off entity instead (e.g. an input_boolean that an automation turns on for the season and anyone can turn
- * off); `music:` names the media player that plays the Christmas music.
+ * off); `music:` names the media player that plays the Christmas music (or a binary_sensor that is on while it plays).
  */
 import { seasonFor } from "./season";
 
 export interface XmasConfig {
   /** on/off entity that switches the mode (input_boolean, switch, binary_sensor); omitted: by date */
   entity?: string;
-  /** media player of the Christmas music: while it plays, the Christmas lights pulse */
+  /** media player of the Christmas music (or a binary_sensor on while it plays): while it plays, the Christmas lights pulse */
   music?: string;
   /** lights whose halo pulses with the Christmas lights while the music plays */
   halos?: string[];
@@ -23,7 +23,7 @@ export interface XmasConfig {
 }
 
 const ENTITY = /^(input_boolean|switch|binary_sensor)\.[a-z0-9_]+$/;
-const PLAYER = /^media_player\.[a-z0-9_]+$/;
+const MUSIC = /^(media_player|binary_sensor)\.[a-z0-9_]+$/;
 const LIGHT = /^light\.[a-z0-9_]+$/;
 const MOMENT = /^(input_button|input_datetime|button)\.[a-z0-9_]+$/;
 const SENSOR = /^sensor\.[a-z0-9_]+$/;
@@ -43,7 +43,7 @@ export function resolveXmas(v: unknown): XmasConfig | null {
     out.entity = o.entity;
   }
   if (o.music !== undefined) {
-    if (typeof o.music !== "string" || !PLAYER.test(o.music)) throw new Error("`xmas.music` must be a media_player");
+    if (typeof o.music !== "string" || !MUSIC.test(o.music)) throw new Error("`xmas.music` must be a media_player or a binary_sensor");
     out.music = o.music;
   }
   if (o.halos !== undefined) {
@@ -59,6 +59,15 @@ export function resolveXmas(v: unknown): XmasConfig | null {
     out.live_color = o.live_color;
   }
   return out;
+}
+
+/**
+ * Does the Christmas music play: a media player in `playing`, or a binary_sensor in `on` (for a house that only sees
+ * the music through a mirrored sensor, e.g. an MQTT bridge that carries no media players). Off without `music`.
+ */
+export function musicPlaying(music: string | undefined, states: Record<string, { state: string } | undefined>): boolean {
+  if (!music) return false;
+  return states[music]?.state === (music.startsWith("binary_sensor.") ? "on" : "playing");
 }
 
 /** Is the mode on: the entity's explicit "on", or (without one) a date between 1 and 30 Dec. */
