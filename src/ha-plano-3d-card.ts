@@ -7,7 +7,7 @@ import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { live } from "lit/directives/live.js";
 import { controlsFor } from "./capabilities";
 import { frameColor, haloDisplay, stripDark, XMAS_COLORS, XMAS_STRIP_EFFECT } from "./xmas-halos";
-import { LIVE_FADE_MS, liveColors, type LiveSample } from "./live-color";
+import { LIVE_FADE_MS, liveColors, liveSampleFor, type LiveSample } from "./live-color";
 import { displayColor, hsToRgb, kelvinToRgb, rgbCss, rgbToHs, type DisplayColor } from "./color";
 import { debounce, type Debounced } from "./debounce";
 import { resolveConfig, type ResolvedConfig } from "./layout";
@@ -4404,7 +4404,7 @@ export class HaSalon3dCard extends LitElement {
   /** A halo light's live sample while the music plays (null: none, the card keeps its own drawing). */
   private liveSample(entity: string): LiveSample | null {
     if (!this.halosPlaying || !this._config?.xmas?.halos?.includes(entity)) return null;
-    return this.liveMap?.get(entity) ?? null;
+    return liveSampleFor(this.liveMap, entity, this._config.xmas.live_color_prefix);
   }
 
   private haloPlaying(): boolean {

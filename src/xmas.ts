@@ -20,6 +20,11 @@ export interface XmasConfig {
   moment?: string;
   /** sensor with the halo lights' real colors while the music plays (live-color.ts); drawn instead of their HA state */
   live_color?: string;
+  /**
+   * the prefix a mirrored house puts before the halo lights' object ids: a halo light.<prefix><object> takes the
+   * live_color sample of light.<object> (the source house's id) when the sensor has none under its own id
+   */
+  live_color_prefix?: string;
 }
 
 const ENTITY = /^(input_boolean|switch|binary_sensor)\.[a-z0-9_]+$/;
@@ -27,13 +32,14 @@ const MUSIC = /^(media_player|binary_sensor)\.[a-z0-9_]+$/;
 const LIGHT = /^light\.[a-z0-9_]+$/;
 const MOMENT = /^(input_button|input_datetime|button)\.[a-z0-9_]+$/;
 const SENSOR = /^sensor\.[a-z0-9_]+$/;
-const XMAS_KEYS = ["entity", "music", "halos", "moment", "live_color"];
+const PREFIX = /^[a-z0-9_]+$/;
+const XMAS_KEYS = ["entity", "music", "halos", "moment", "live_color", "live_color_prefix"];
 
 /** `xmas:` from the YAML: omitted / false = off, true = by date, { entity?, music? }. Throws on invalid input. */
 export function resolveXmas(v: unknown): XmasConfig | null {
   if (v === undefined || v === null || v === false) return null;
   if (v === true) return {};
-  if (typeof v !== "object" || Array.isArray(v)) throw new Error("`xmas` must be true, false or { entity, music, halos, moment, live_color }");
+  if (typeof v !== "object" || Array.isArray(v)) throw new Error("`xmas` must be true, false or { entity, music, halos, moment, live_color, live_color_prefix }");
   const o = v as Record<string, unknown>;
   const bad = Object.keys(o).filter((k) => !XMAS_KEYS.includes(k));
   if (bad.length) throw new Error(`\`xmas\` only takes ${XMAS_KEYS.join(", ")} (not ${bad.join(", ")})`);
@@ -57,6 +63,10 @@ export function resolveXmas(v: unknown): XmasConfig | null {
   if (o.live_color !== undefined) {
     if (typeof o.live_color !== "string" || !SENSOR.test(o.live_color)) throw new Error("`xmas.live_color` must be a sensor");
     out.live_color = o.live_color;
+  }
+  if (o.live_color_prefix !== undefined) {
+    if (typeof o.live_color_prefix !== "string" || !PREFIX.test(o.live_color_prefix)) throw new Error("`xmas.live_color_prefix` must be an object-id prefix (lowercase letters, digits, _)");
+    out.live_color_prefix = o.live_color_prefix;
   }
   return out;
 }

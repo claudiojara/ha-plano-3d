@@ -36,6 +36,21 @@ export function liveColors(st: { state: string; attributes: Record<string, unkno
   return out.size ? out : null;
 }
 
+/**
+ * A light's live sample: under its own entity id, else (with `prefix`, for a house that sees the lights mirrored as
+ * light.<prefix><object>) under the source house's light.<object>. An exact match wins. Null without one.
+ */
+export function liveSampleFor(samples: Map<string, LiveSample> | null, entity: string, prefix?: string): LiveSample | null {
+  if (!samples) return null;
+  const own = samples.get(entity);
+  if (own) return own;
+  if (!prefix) return null;
+  const dot = entity.indexOf(".");
+  const object = entity.slice(dot + 1);
+  if (dot < 0 || !object.startsWith(prefix) || object.length === prefix.length) return null;
+  return samples.get(`${entity.slice(0, dot)}.${object.slice(prefix.length)}`) ?? null;
+}
+
 /** How to draw a light from its live sample: lit with that color and level, or off on a dark beat. */
 export function liveDisplay(s: LiveSample): DisplayColor {
   const lit = s.level > 0 && Math.max(...s.rgb) > 0;

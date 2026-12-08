@@ -189,6 +189,22 @@ describe("resolveXmas: live_color", () => {
   });
 });
 
+describe("resolveXmas: live_color_prefix", () => {
+  it("takes the prefix a mirrored house puts before the halo lights' object ids", () => {
+    expect(resolveXmas({ halos: ["light.remote_a"], live_color: "sensor.live", live_color_prefix: "remote_" })).toEqual({
+      halos: ["light.remote_a"],
+      live_color: "sensor.live",
+      live_color_prefix: "remote_",
+    });
+  });
+  it("rejects anything but a non-empty object-id fragment", () => {
+    expect(() => resolveXmas({ live_color_prefix: "" })).toThrow(/xmas.live_color_prefix/);
+    expect(() => resolveXmas({ live_color_prefix: "Remote-" })).toThrow(/xmas.live_color_prefix/);
+    expect(() => resolveXmas({ live_color_prefix: "light.remote_" })).toThrow(/xmas.live_color_prefix/);
+    expect(() => resolveXmas({ live_color_prefix: 3 })).toThrow(/xmas.live_color_prefix/);
+  });
+});
+
 describe("momentFired", () => {
   it("fires when the signal entity changes to a new value it had not shown", () => {
     expect(momentFired("2026-12-25T03:00:00+00:00", "2026-12-25T03:00:00.5+00:00")).toBe(true);

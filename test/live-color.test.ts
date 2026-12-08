@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIVE_FADE_MS, liveColors, liveDisplay } from "../src/live-color";
+import { LIVE_FADE_MS, liveColors, liveDisplay, liveSampleFor } from "../src/live-color";
 
 const on = (lights: unknown, state = "on") => ({ entity_id: "sensor.live", state, attributes: { lights } as Record<string, unknown> });
 
@@ -36,5 +36,24 @@ describe("liveDisplay", () => {
   it("fades over about one update of the sensor (~4.5 a second), so the halos move smoothly between them", () => {
     expect(LIVE_FADE_MS).toBeGreaterThanOrEqual(200);
     expect(LIVE_FADE_MS).toBeLessThanOrEqual(300);
+  });
+});
+
+describe("liveSampleFor", () => {
+  const m = liveColors(on({ "light.a": { rgb: [255, 0, 0], level: 0.5 }, "light.remote_b": { rgb: [0, 0, 255], level: 1 }, "light.b": { rgb: [0, 255, 0], level: 1 } }));
+  it("finds a light by its own entity id", () => {
+    expect(liveSampleFor(m, "light.a")).toEqual({ rgb: [255, 0, 0], level: 0.5 });
+    expect(liveSampleFor(m, "light.remote_a")).toBeNull();
+  });
+  it("with a prefix, finds a mirrored light light.<prefix><object> under the source house's light.<object>", () => {
+    expect(liveSampleFor(m, "light.remote_a", "remote_")).toEqual({ rgb: [255, 0, 0], level: 0.5 });
+  });
+  it("an exact match still wins over the prefix", () => {
+    expect(liveSampleFor(m, "light.remote_b", "remote_")).toEqual({ rgb: [0, 0, 255], level: 1 });
+  });
+  it("is null for a light without the prefix or without a sample, and without samples at all", () => {
+    expect(liveSampleFor(m, "light.c", "remote_")).toBeNull();
+    expect(liveSampleFor(m, "light.remote_c", "remote_")).toBeNull();
+    expect(liveSampleFor(null, "light.remote_a", "remote_")).toBeNull();
   });
 });

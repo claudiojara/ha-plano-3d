@@ -1434,6 +1434,11 @@ sirven como interruptor común). Con el modo encendido:
   solo color), con un fundido suave entre actualizaciones (pensado para 4–5 por segundo) y sin el latido encima. Sin
   el sensor, apagado o sin una luz, todo sigue como antes. En Modo ahorro y con movimiento reducido, sin fundidos y
   como mucho una actualización cada 2 s. Conviene excluir el sensor del `recorder`.
+- **Prefijo del color en vivo** (`live_color_prefix:`): para una casa que ve esas luces y el sensor espejados desde
+  otra (p. ej. por un puente MQTT que antepone un prefijo a los ids), donde el atributo `lights` sigue nombrando las
+  luces de la casa de origen. Con `live_color_prefix: remote_`, una luz de `halos:` `light.remote_lampara_tv` toma el
+  color de `light.lampara_tv` en el sensor. Si el sensor trae la luz con su propio id, ese gana. Solo letras
+  minúsculas, dígitos y `_`.
 - **Trineo de medianoche** (`moment:`): cada vez que esa entidad cambia a un valor nuevo (un `input_button` que se
   presiona, un `input_datetime`), un trineo con renos vuela sobre la casa en 20 s y en tres actos, encuadrado desde la
   cámara de ese momento (también en la vista desde arriba): aparece como un destello lejano arriba a la izquierda, baja
@@ -1471,6 +1476,7 @@ xmas:
   halos: [light.lampara_tv, light.lampara_comedor]  # opcional; luces cuyo halo late con ellas (encendidas mientras suena)
   moment: input_button.trineo              # opcional; cada pulsación hace cruzar el trineo sobre el techo
   live_color: sensor.colores_en_vivo        # opcional; color real de las luces de halos mientras suena la música
+  # live_color_prefix: remote_             # opcional; halos espejados light.remote_x leen light.x del sensor
 ```
 
 **Simon de luces** (Escenas › 3D › Juegos, solo con **Simulación** activa y al menos dos luces). Hasta cuatro
