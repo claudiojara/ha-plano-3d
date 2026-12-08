@@ -42,6 +42,7 @@ import { CLIMATE_COLORS, domainOf, icicleBulbs, STAR_COLORS, STRING_COLORS, stri
 import type { Opening, RoomSpec, WallName } from "./room";
 import type { RoomPosition } from "./types";
 import { bounceScale, BOUNCE_MS } from "./feedback";
+import { GIFT_COLORS, giftBoxes, giftLayout, RIBBON_COLORS, type GiftBox, type Gifts, type GiftSpot } from "./xmas";
 
 /** how far a device on a cut-away wall fades (the wall itself goes to 0.07) */
 export const GHOST_FADE = 0.3;
@@ -77,6 +78,8 @@ interface DeviceRig {
   baseScale?: number;
   /** `style: xmas_tree` / `xmas_lights`: the switch's string lights and the last twinkle step drawn */
   tree?: Twinkle;
+  /** `style: xmas_tree`: the presents under it (rebuilt when Christmas mode or the day changes) */
+  gifts?: Group;
   /** the tap box is set once when built (outdoor lights span the house: not their bounding box) */
   fixedHit?: boolean;
 }
@@ -581,19 +584,10 @@ export class DeviceLayer {
       balls[i].forEach((b) => b.dispose());
     });
     ball.dispose();
-    // presents under the tree
-    const gift = (w: number, h: number, d: number, x: number, z: number, rot: number, color: number, ribbon: number) => {
-      const g = new Group();
-      g.position.set(x, 0, z);
-      g.rotation.y = rot;
-      add(new BoxGeometry(w, h, d).translate(0, h / 2, 0), lambert(color), g);
-      add(new BoxGeometry(w + 0.004, h + 0.004, 0.025).translate(0, h / 2, 0), lambert(ribbon), g, false);
-      add(new BoxGeometry(0.025, h + 0.004, d + 0.004).translate(0, h / 2, 0), lambert(ribbon), g, false);
-      rig.root.add(g);
-    };
-    gift(0.24, 0.16, 0.2, 0.36, 0.22, 0.4, 0xc23030, 0xf0d070);
-    gift(0.18, 0.22, 0.18, -0.32, 0.26, -0.3, 0x2f5fc0, 0xf4f4f4);
-    gift(0.16, 0.1, 0.14, 0.1, 0.42, 0.9, 0x2e8a4a, 0xe04040);
+    // presents under the tree (Christmas mode: one more each day, opened on the 25th)
+    rig.gifts = new Group();
+    rig.root.add(rig.gifts);
+    this.fillGifts(rig.gifts);
     // the star
     const star = new MeshBasicMaterial({ color: 0x8a7440, toneMapped: false });
     add(new OctahedronGeometry(0.075, 0).scale(1, 1.25, 0.45).translate(0, 1.6, 0), star, rig.root, false);
@@ -626,6 +620,56 @@ export class DeviceLayer {
     this.paintTree(rig, 0, false);
     rig.anchor.copy(this.w(at[0], at[1], at[2] + 1.75 * k));
     rig.apply = () => {};
+  }
+
+  /** Christmas mode's presents under every tree (null: the tree's usual three). Returns whether anything changed. */
+  private giftsNow: Gifts | null = null;
+  setGifts(g: Gifts | null): boolean {
+    const same = (this.giftsNow?.count ?? -1) === (g?.count ?? -1) && (this.giftsNow?.opened ?? false) === (g?.opened ?? false);
+    if (same) return false;
+    this.giftsNow = g ? { ...g } : null;
+    let changed = false;
+    for (const rig of this.rigs.values())
+      if (rig.gifts) {
+        this.fillGifts(rig.gifts);
+        changed = true;
+      }
+    return changed;
+  }
+
+  /** (Re)builds the presents in `group`: one merged mesh per colour, so 24 presents cost a handful of draws. */
+  private fillGifts(group: Group) {
+    disposeTree(group);
+    group.clear();
+    const g = this.giftsNow;
+    const spots: GiftSpot[] = g
+      ? giftLayout(g.count)
+      : [
+          { x: 0.36, z: 0.22, y: 0, w: 0.24, h: 0.16, d: 0.2, rot: 0.4, color: 0, ribbon: 0 },
+          { x: -0.32, z: 0.26, y: 0, w: 0.18, h: 0.22, d: 0.18, rot: -0.3, color: 1, ribbon: 1 },
+          { x: 0.1, z: 0.42, y: 0, w: 0.16, h: 0.1, d: 0.14, rot: 0.9, color: 2, ribbon: 2 },
+        ];
+    const byColor = new Map<number, BufferGeometry[]>();
+    const put = (color: number, b: GiftBox) => {
+      const geo = new BoxGeometry(...b.size).rotateY(b.rot).translate(...b.pos);
+      const list = byColor.get(color) ?? [];
+      list.push(geo);
+      byColor.set(color, list);
+    };
+    for (const s of spots)
+      for (const b of giftBoxes(s, !!g?.opened)) {
+        const paper = GIFT_COLORS[s.color];
+        const color = b.kind === "paper" ? paper : b.kind === "lid" ? paper : b.kind === "tissue" ? 0xf4f1ea : RIBBON_COLORS[s.ribbon];
+        put(color, b);
+      }
+    for (const [color, geos] of byColor) {
+      const merged = mergeGeometries(geos);
+      geos.forEach((x) => x.dispose());
+      if (!merged) continue;
+      const m = new Mesh(merged, lambert(color));
+      m.raycast = () => {};
+      group.add(m);
+    }
   }
 
   /** InstancedMesh lamps at spots (each optionally turned by a quaternion), coloured per index. */

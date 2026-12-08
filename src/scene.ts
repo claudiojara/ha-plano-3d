@@ -1615,6 +1615,11 @@ export class SalonScene {
     this.requestRender();
   }
 
+  /** Christmas mode's presents under the `xmas_tree` switches (null: their usual three). */
+  setGifts(g: import("./xmas").Gifts | null) {
+    if (this.devices.setGifts(g)) this.requestRender();
+  }
+
   /** The seasonal decoration is hidden while the manual pumpkin takes its spot. */
   setSeasonHidden(hidden: boolean) {
     if (!this.decor || this.decor.d.object.visible === !hidden) return;

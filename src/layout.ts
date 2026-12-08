@@ -20,6 +20,7 @@ import { resolveFun } from "./fun";
 import { resolveResidents, type Resident } from "./residents";
 import { resolveRoulette, type RouletteConfig } from "./roulette";
 import { resolveSeasonal, type SeasonalConfig } from "./season";
+import { resolveXmas, type XmasConfig } from "./xmas";
 import { resolveStyle, type CardStyle } from "./blueprint";
 import { resolveTimerScript } from "./off-timer";
 import { resolveViewMode, type ViewMode } from "./top-view";
@@ -83,6 +84,8 @@ export interface ResolvedConfig {
   roulette: { offered: "auto" | "always"; config: RouletteConfig } | null;
   /** seasonal decoration: auto by date (default), off, or a forced season */
   seasonal: SeasonalConfig;
+  /** Christmas mode (`xmas:`): presents, window snow and frost, countdown; null: off */
+  xmas: XmasConfig | null;
   /** the look: normal, blueprint («Plano técnico») or blueprint_night (blueprint only at night), see blueprint.ts */
   style: CardStyle;
   /** the HA script behind «Apagar en…» (null: no timer offered), see off-timer.ts */
@@ -170,7 +173,7 @@ export function resolveConfig(config: CardConfig): ResolvedConfig {
     throw new Error("`tv_lights` must be a list of light entities (light.*)");
   }
   const live = resolveLive(config.live);
-  const res: ResolvedConfig = { lights, height, presence, ambience: resolveAmbience(config.ambience), powerSaving: ps ?? false, dayNight: resolveDayNight(config.day_night), tv: room.tv ? tv : null, readings, room, actions: resolveActions(config.actions), tvLights: [...(tvl ?? [])], camera: resolveCamera(config.camera), liveScenes: resolveLiveScenes(config.live_scenes, liveEvents(live).map((e) => e.id), config.live === undefined), live, menu: resolveMenu(config.menu), quickActions: resolveQuickActions(config.quick_actions), tapAction: resolveTapAction(config.tap_action) ?? "panel", weather: resolveWeather(config.weather), sun: resolveSun(config.sun), devices: resolveDevices(config, room), fun: resolveFun(config.fun), residents: resolveResidents(config.residents, live), roulette: resolveRoulette(config.roulette), seasonal: resolveSeasonal(config.seasonal), style: resolveStyle(config.style), timerScript: resolveTimerScript(config.timer_script), panelPosition: resolvePanelPosition(config.panel_position), viewMode: resolveViewMode(config.view_mode), alerts: resolveAlerts(config.alerts), rainSensor: resolveRainSensor(config.rain_sensor) };
+  const res: ResolvedConfig = { lights, height, presence, ambience: resolveAmbience(config.ambience), powerSaving: ps ?? false, dayNight: resolveDayNight(config.day_night), tv: room.tv ? tv : null, readings, room, actions: resolveActions(config.actions), tvLights: [...(tvl ?? [])], camera: resolveCamera(config.camera), liveScenes: resolveLiveScenes(config.live_scenes, liveEvents(live).map((e) => e.id), config.live === undefined), live, menu: resolveMenu(config.menu), quickActions: resolveQuickActions(config.quick_actions), tapAction: resolveTapAction(config.tap_action) ?? "panel", weather: resolveWeather(config.weather), sun: resolveSun(config.sun), devices: resolveDevices(config, room), fun: resolveFun(config.fun), residents: resolveResidents(config.residents, live), roulette: resolveRoulette(config.roulette), seasonal: resolveSeasonal(config.seasonal), xmas: resolveXmas(config.xmas), style: resolveStyle(config.style), timerScript: resolveTimerScript(config.timer_script), panelPosition: resolvePanelPosition(config.panel_position), viewMode: resolveViewMode(config.view_mode), alerts: resolveAlerts(config.alerts), rainSensor: resolveRainSensor(config.rain_sensor) };
   if (resolveExperimentalStyle(config.experimental_style)) res.experimentalStyle = "pixel";
   if (g !== undefined) res.brightnessGamma = g;
   if (config.title) res.title = config.title;

@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import { resolveConfig } from "../src/layout";
+import { countdown, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, resolveXmas, xmasOn } from "../src/xmas";
+
+const at = (iso: string) => new Date(iso);
+const CL = "America/Santiago";
+
+describe("resolveXmas", () => {
+  it("is off when omitted or false", () => {
+    expect(resolveXmas(undefined)).toBeNull();
+    expect(resolveXmas(false)).toBeNull();
+  });
+  it("true follows the date; an object takes a control entity and the music player", () => {
+    expect(resolveXmas(true)).toEqual({});
+    expect(resolveXmas({ entity: "input_boolean.x", music: "media_player.y" })).toEqual({ entity: "input_boolean.x", music: "media_player.y" });
+    expect(resolveXmas({ entity: "switch.x" })).toEqual({ entity: "switch.x" });
+  });
+  it("rejects bad input", () => {
+    expect(() => resolveXmas("yes")).toThrow(/xmas/);
+    expect(() => resolveXmas({ entity: "light.x" })).toThrow(/xmas.entity/);
+    expect(() => resolveXmas({ music: "light.x" })).toThrow(/xmas.music/);
+    expect(() => resolveXmas({ other: 1 })).toThrow(/xmas/);
+  });
+});
+
+describe("xmasOn", () => {
+  const dec8 = at("2026-12-08T15:00:00Z");
+  it("with an entity: only its explicit on", () => {
+    const cfg = { entity: "input_boolean.n" };
+    expect(xmasOn(cfg, { "input_boolean.n": { state: "on" } }, dec8, CL)).toBe(true);
+    expect(xmasOn(cfg, { "input_boolean.n": { state: "off" } }, dec8, CL)).toBe(false);
+    expect(xmasOn(cfg, {}, dec8, CL)).toBe(false);
+  });
+  it("without one: 1-30 Dec in HA's time zone (the seasonal window)", () => {
+    expect(xmasOn({}, {}, dec8, CL)).toBe(true);
+    expect(xmasOn({}, {}, at("2026-12-31T02:30:00Z"), CL)).toBe(true); // still 30 Dec in Santiago
+    expect(xmasOn({}, {}, at("2026-12-31T15:00:00Z"), CL)).toBe(false);
+    expect(xmasOn({}, {}, at("2026-11-30T15:00:00Z"), CL)).toBe(false);
+  });
+  it("off without config", () => expect(xmasOn(null, {}, dec8, CL)).toBe(false));
+});
+
+describe("countdown", () => {
+  it("today (8 Dec) says 17 days, in HA's time zone", () => {
+    expect(countdown(at("2026-12-08T15:00:00Z"), CL)).toEqual({ kind: "days", days: 17 });
+    // 8 Dec 23:30 in Santiago is 9 Dec in UTC: still 17 there
+    expect(countdown(at("2026-12-09T02:30:00Z"), CL)).toEqual({ kind: "days", days: 17 });
+    expect(countdown(at("2026-12-09T02:30:00Z"), "UTC")).toEqual({ kind: "days", days: 16 });
+  });
+  it("one day on the 24th, then mm:ss in its last hour", () => {
+    expect(countdown(at("2026-12-24T12:00:00-03:00"), CL)).toEqual({ kind: "days", days: 1 });
+    expect(countdown(at("2026-12-24T22:59:59-03:00"), CL)).toEqual({ kind: "days", days: 1 });
+    expect(countdown(at("2026-12-24T23:00:00-03:00"), CL)).toEqual({ kind: "clock", seconds: 3600 });
+    expect(countdown(at("2026-12-24T23:58:30-03:00"), CL)).toEqual({ kind: "clock", seconds: 90 });
+  });
+  it("Christmas Day, then nothing until next season", () => {
+    expect(countdown(at("2026-12-25T00:00:00-03:00"), CL)).toEqual({ kind: "christmas" });
+    expect(countdown(at("2026-12-25T23:59:00-03:00"), CL)).toEqual({ kind: "christmas" });
+    expect(countdown(at("2026-12-26T10:00:00-03:00"), CL)).toBeNull();
+    expect(countdown(at("2026-11-25T10:00:00-03:00"), CL)).toEqual({ kind: "days", days: 30 });
+  });
+  it("formats the last hour as mm:ss", () => {
+    expect(formatClock(3600)).toBe("60:00");
+    expect(formatClock(90)).toBe("01:30");
+    expect(formatClock(1)).toBe("00:01");
+  });
+});
+
+describe("giftsFor", () => {
+  it("one more each day up to the 24th, all opened from the 25th", () => {
+    expect(giftsFor(at("2026-12-01T12:00:00-03:00"), CL)).toEqual({ count: 1, opened: false });
+    expect(giftsFor(at("2026-12-08T12:00:00-03:00"), CL)).toEqual({ count: 8, opened: false });
+    expect(giftsFor(at("2026-12-24T23:59:00-03:00"), CL)).toEqual({ count: 24, opened: false });
+    expect(giftsFor(at("2026-12-25T00:00:00-03:00"), CL)).toEqual({ count: 24, opened: true });
+    expect(giftsFor(at("2026-12-30T12:00:00-03:00"), CL)).toEqual({ count: 24, opened: true });
+  });
+  it("null out of December (the tree keeps its usual presents)", () => {
+    expect(giftsFor(at("2026-11-30T12:00:00-03:00"), CL)).toBeNull();
+    expect(giftsFor(at("2027-01-01T12:00:00-03:00"), CL)).toBeNull();
+  });
+});
+
+describe("giftLayout", () => {
+  it("is deterministic, one box per gift, outside the pot and inside the branches", () => {
+    const a = giftLayout(24);
+    expect(a).toHaveLength(24);
+    expect(giftLayout(24)).toEqual(a);
+    for (const g of a) {
+      const r = Math.hypot(g.x, g.z);
+      expect(r).toBeGreaterThan(0.2);
+      expect(r).toBeLessThan(0.8);
+      expect(g.w).toBeGreaterThan(0.05);
+      expect(g.h).toBeGreaterThan(0.04);
+    }
+  });
+  it("a growing pile: the first gifts keep their place", () => {
+    expect(giftLayout(8)).toEqual(giftLayout(24).slice(0, 8));
+  });
+  it("gifts on the floor do not overlap much", () => {
+    const g = giftLayout(24).filter((x) => x.y === 0);
+    for (let i = 0; i < g.length; i++)
+      for (let j = i + 1; j < g.length; j++) expect(Math.hypot(g[i].x - g[j].x, g[i].z - g[j].z)).toBeGreaterThan(0.1);
+  });
+});
+
+describe("dayKey", () => {
+  it("changes at HA's midnight, not the browser's", () => {
+    expect(dayKey(at("2026-12-09T02:30:00Z"), CL)).toBe("2026-12-08");
+    expect(dayKey(at("2026-12-09T03:00:00Z"), CL)).toBe("2026-12-09");
+  });
+});
+
+describe("config", () => {
+  it("`xmas` is resolved with the card config", () => {
+    expect(resolveConfig({ type: "x", xmas: { entity: "input_boolean.n", music: "media_player.m" } }).xmas).toEqual({ entity: "input_boolean.n", music: "media_player.m" });
+    expect(resolveConfig({ type: "x" }).xmas).toBeNull();
+  });
+});
+
+describe("giftBoxes", () => {
+  const spot = { x: 0.3, z: 0.1, y: 0, w: 0.16, h: 0.12, d: 0.14, rot: 0.2, color: 1, ribbon: 2 };
+  it("wrapped: paper, two ribbons crossing over it and a lid on top", () => {
+    const b = giftBoxes(spot, false);
+    expect(b.map((x) => x.kind)).toEqual(["paper", "ribbon", "ribbon", "lid"]);
+    const lid = b[3];
+    expect(lid.pos[1]).toBeGreaterThan(spot.h);
+    expect(lid.pos[0]).toBeCloseTo(spot.x);
+  });
+  it("opened: no ribbons over the top, the lid on the floor beside it and tissue sticking out", () => {
+    const b = giftBoxes(spot, true);
+    expect(b.map((x) => x.kind)).toEqual(["paper", "tissue", "lid"]);
+    const lid = b[2];
+    expect(lid.pos[1]).toBeLessThan(0.03);
+    expect(Math.hypot(lid.pos[0] - spot.x, lid.pos[2] - spot.z)).toBeGreaterThan(spot.w / 2);
+    expect(b[1].pos[1]).toBeGreaterThan(spot.h);
+  });
+});

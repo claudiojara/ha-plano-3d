@@ -48,7 +48,7 @@ const yamlLines = (text: string) =>
     .filter((l) => l.trim() && !l.trimStart().startsWith("#"));
 
 /** Resolved keys added after example-home-resolved.json was pinned (they are pinned in example-home-resolved-extras.json). */
-const EXTRA_KEYS = ["actions", "tvLights", "camera", "liveScenes", "live", "menu", "tapAction", "weather", "sun", "devices", "fun", "residents", "roulette", "seasonal", "style", "timerScript", "panelPosition", "viewMode", "alerts", "rainSensor"];
+const EXTRA_KEYS = ["actions", "tvLights", "camera", "liveScenes", "live", "menu", "tapAction", "weather", "sun", "devices", "fun", "residents", "roulette", "seasonal", "xmas", "style", "timerScript", "panelPosition", "viewMode", "alerts", "rainSensor"];
 
 /** Only the fields an action had when the baseline was captured (drops `mode`, the roulette keys, `stopWith` and `fade`). */
 const BASELINE_FIELDS = ["kind", "name", "icon", "section", "service", "target", "data", "panel", "effect"];

@@ -358,6 +358,7 @@
   "seasonal": {
     "mode": "auto"
   },
+  "xmas": null,
   "style": "normal",
   "timerScript": "script.plano_3d_temporizador",
   "panelPosition": "anchored",

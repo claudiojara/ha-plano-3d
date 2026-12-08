@@ -5,6 +5,15 @@ import { FIXTURE_STATES } from "./fixtures";
 import { createMockHass } from "./mock-hass";
 
 const params = new URLSearchParams(location.search);
+// ?now=<ISO date>: the clock starts there (Date.now runs on from it), e.g. 2026-12-24T23:58:00-03:00
+{
+  const fake = params.get("now");
+  if (fake && !Number.isNaN(Date.parse(fake))) {
+    const real = Date.now.bind(Date);
+    const off = Date.parse(fake) - real();
+    Date.now = () => real() + off;
+  }
+}
 const card = document.createElement("ha-plano-3d-card") as HTMLElement & { setConfig(c: unknown): void; hass: unknown };
 const height = params.get("height") ?? (window.innerWidth < 600 ? "460" : "560");
 // ?wled=<host> opts in to the real WLED live view (read-only per-LED stream; never touches HA)
@@ -164,6 +173,10 @@ if (xmasWindow) {
   const cfg = initial as Record<string, any>;
   cfg.switches = [...(cfg.switches ?? []), { entity: "switch.luces_navidad_ventana", name: "Luces de Navidad ventana", style: "xmas_window", window: "east", tap_action: "toggle" }];
 }
+// ?navidad=on|off: Christmas mode (`xmas:` switched by an input_boolean): presents under the tree, snow and frost on
+// the windows, the countdown chip (with ?tree=on for the tree; ?now= for another day)
+const navidad = params.get("navidad");
+if (navidad) (initial as Record<string, any>).xmas = { entity: "input_boolean.christmas_mode", music: "media_player.living_speaker" };
 // ?realtv=0: no real TV (the room's TV still has its 3D screen)
 if (params.get("realtv") === "0") delete (initial as { tv?: unknown }).tv;
 card.setConfig(initial);
@@ -186,6 +199,7 @@ const mock = createMockHass(
   },
 );
 if (tree) mock.external("switch.luces_navidad", tree === "on" ? "on" : "off", { friendly_name: "Luces de Navidad" });
+if (navidad) mock.external("input_boolean.christmas_mode", navidad === "on" ? "on" : "off", { friendly_name: "Navidad" });
 if (xmasWindow) mock.external("switch.luces_navidad_ventana", xmasWindow === "on" ? "on" : "off", { friendly_name: "Luces de Navidad ventana" });
 // ?theme=light: a light Home Assistant theme (its card background and text colors, as HA sets them on :root)
 if (params.get("theme") === "light") document.documentElement.classList.add("light");

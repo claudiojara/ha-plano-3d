@@ -130,6 +130,8 @@ export interface CardConfig {
   roulette?: boolean | { lights?: string[]; colors?: string[] | string; view?: string | false };
   /** seasonal decoration: true (by date, default), false, or a season to force it */
   seasonal?: boolean | string;
+  /** Christmas mode: true (1-30 Dec), false, or { entity: on/off control, music: media_player.x } */
+  xmas?: boolean | { entity?: string; music?: string };
   /** «Apagar en 15/30/60 min»: the HA script that waits and turns the entity off (README «Temporizador»); omitted = no timer */
   timer_script?: string | false;
   /** where a panel opens on a wide card: anchored (next to the tapped object, default) or side */

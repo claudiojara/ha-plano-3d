@@ -31,8 +31,13 @@ export function resolveWeather(cfg: unknown): string | null {
   return cfg;
 }
 
-/** What the windows show: the manual rain wins; the real weather otherwise, never in Modo ahorro. */
-export function windowEffects(o: { manualRain: boolean; auto: WindowWeather | null; powerSaving: boolean }): Record<WindowWeather, boolean> {
-  const auto = o.powerSaving ? null : o.auto;
-  return { rain: o.manualRain || (auto === "rain"), snow: !o.manualRain && auto === "snow", fog: !o.manualRain && auto === "fog" };
+/**
+ * What the windows show: the manual rain wins; then Christmas mode (`xmas:`), whose snow is decorative (in Chile
+ * December is summer: it never depends on the weather) and stays, as a still frame, in Modo ahorro; then the real
+ * weather, never in Modo ahorro. `frost` (white corners on the glass) follows Christmas mode alone.
+ */
+export function windowEffects(o: { manualRain: boolean; auto: WindowWeather | null; powerSaving: boolean; xmas?: boolean }): Record<WindowWeather | "frost", boolean> {
+  const xmas = !!o.xmas;
+  const auto = o.powerSaving || xmas ? null : o.auto;
+  return { rain: o.manualRain || auto === "rain", snow: !o.manualRain && (xmas || auto === "snow"), fog: !o.manualRain && auto === "fog", frost: xmas };
 }

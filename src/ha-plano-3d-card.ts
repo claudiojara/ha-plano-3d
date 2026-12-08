@@ -27,6 +27,7 @@ import { funParts, type FunParts } from "./fun";
 import { residentGoal, spotFor, type Goal } from "./residents";
 import { canPaint, restoreCalls, RouletteRun, snapshotLights, spinPlan, type LightSnapshot, type RouletteView } from "./roulette";
 import { seasonShown } from "./season";
+import { countdown, dayKey, formatClock, giftsFor, xmasOn, type Countdown } from "./xmas";
 import { SIMON_COLORS, SimonGame, SimonRunner, simonPads } from "./simon";
 import type { SimCall } from "./simulation";
 import { fadeMsFor } from "./light-fade";
@@ -76,7 +77,7 @@ import { buildDayFile, dayDuration, dayFileName, dayTimeAt, replayFromFile, type
 import { canRecord, DayRecorder, downloadBlob, opaqueColor, overlayText } from "./day-video";
 import { parseTracks, PLAY_TICK_MS, PLAY_TICK_REDUCED_MS, playNext, REPLAY_HOURS, REPLAY_STEP_MS, replayRequests, ReplayStates, snapTime, sunAt, trackRows } from "./replay";
 
-const VERSION = "0.6.1";
+const VERSION = "0.7.0";
 /** every text key (to check a computed key such as `weather.<state>` exists) */
 const TEXT_KEYS = DICTIONARIES.es;
 /** how long «Deshacer» stays up after a scene or a change from a panel (paused while pointed at or focused) */
@@ -1210,6 +1211,7 @@ export class HaSalon3dCard extends LitElement {
     this.queueFit();
     if (this.hasUpdated) void this.initScene();
     this.syncLiveTimer();
+    this.syncXmasTimer();
   }
 
   /** Frees the 3D scene and what hangs on it (print job, TV, camera feed, WLED streams, observers). */
@@ -1232,6 +1234,8 @@ export class HaSalon3dCard extends LitElement {
     super.disconnectedCallback();
     this.cancelRecording();
     this.pauseReplay();
+    clearTimeout(this.xmasTimer);
+    this.xmasTimer = undefined;
     this.syncPanelClock();
     this.dropUndo();
     this._print = undefined; // the scene's dispose frees the print job (and the TV)
@@ -2375,7 +2379,7 @@ export class HaSalon3dCard extends LitElement {
           ${this.renderPowerChips()}
           ${this._replay ? this.renderReplayBar() : this._print || (this._compact && this._selected) ? nothing : this.renderReadings()}
           ${this._replay || (this._compact && this._selected) ? nothing : this.renderTempLegend()}
-          ${this.renderToolbar()} ${this.renderLegend()} ${this.renderQuick()}
+          ${this.renderToolbar()} ${this.renderLegend()} ${this.renderQuick()} ${this.renderXmasChip()}
           ${this._sim
             ? html`<div class="simbadge">
                 <p role="status"><span class="simdot" aria-hidden="true"></span>${this.t("card.sim_badge")}${this._compact ? nothing : html`<small> · ${this.t("card.sim_badge_more")}</small>`}</p>
@@ -3082,12 +3086,16 @@ export class HaSalon3dCard extends LitElement {
     // decorative motion (flicker, rain, snow) is off with reduced motion or Modo ahorro: static frames
     this.scene?.setAmbience("pumpkin", a.pumpkin, still);
     // the windows: the manual rain wins, else the real weather (`weather:`), never in Modo ahorro (weather.ts)
-    const w = windowEffects({ manualRain: a.window_rain, auto: this.weatherNow(), powerSaving: this._ahorro });
+    const xmas = this.xmasActive();
+    const w = windowEffects({ manualRain: a.window_rain, auto: this.weatherNow(), powerSaving: this._ahorro, xmas });
     this.weatherSig = this.weatherNow() ?? "";
+    this.xmasSig = this.xmasSignature();
     this.scene?.setAmbience("window_rain", w.rain, still);
     this.scene?.setAmbience("window_snow", w.snow, still);
     this.scene?.setAmbience("window_fog", w.fog, still);
+    this.scene?.setAmbience("window_frost", w.frost, still);
     this.syncSeason();
+    this.syncXmasTimer();
   }
 
   /** The real weather's window effect (rain, snow, fog), when `weather:` is set. */
@@ -3410,7 +3418,7 @@ export class HaSalon3dCard extends LitElement {
     this.scene?.setDay(!night);
     this.applyStyle();
     this.applySun(night);
-    if ((this.weatherNow() ?? "") !== this.weatherSig) this.applyAmbience();
+    if ((this.weatherNow() ?? "") !== this.weatherSig || this.xmasSignature() !== this.xmasSig) this.applyAmbience();
     let output = 0;
     for (const l of this._config.lights) {
       const d = displayColor(states[l.entity]);
@@ -4220,8 +4228,82 @@ export class HaSalon3dCard extends LitElement {
       this.seasonShown = season;
       scene.setSeason(season);
     }
-    // the manual pumpkin (Ambiente) takes the same spot
-    scene.setSeasonHidden(this.offered("ambience") && this._ambience.pumpkin);
+    // Christmas mode: presents under the real tree, one more each day (HA's date; the video's day in video mode)
+    scene.setGifts(this.xmasActive() ? giftsFor(new Date(this.xmasNow()), c?.time_zone) : null);
+    // the manual pumpkin (Ambiente) takes the same spot; a real Christmas tree (`style: xmas_tree`) replaces the table one
+    const tree = season === "xmas" && cfg.devices.some((d) => d.look === "xmas_tree");
+    scene.setSeasonHidden((this.offered("ambience") && this._ambience.pumpkin) || tree);
+  }
+
+  // ---------- Christmas mode (`xmas:`) ----------
+
+  /** what the windows, presents and chip were last drawn for: on/off and HA's date */
+  private xmasSig = "";
+  private xmasTimer?: ReturnType<typeof setTimeout>;
+
+  /** The time Christmas mode reads: now, or the video's day while recording one. */
+  private xmasNow(): number {
+    return this.videoDay ? this.videoDay.end : Date.now();
+  }
+
+  /** Christmas mode is on (its entity, or 1-30 Dec without one); always off without `xmas:`. */
+  private xmasActive(): boolean {
+    const cfg = this._config;
+    if (!cfg?.xmas) return false;
+    return xmasOn(cfg.xmas, this.states, new Date(this.xmasNow()), this._hass?.config?.time_zone);
+  }
+
+  private xmasSignature(): string {
+    if (!this._config?.xmas) return "";
+    return `${this.xmasActive()}|${dayKey(new Date(this.xmasNow()), this._hass?.config?.time_zone)}`;
+  }
+
+  /** The chip's countdown (null: no chip), never while replaying a day or recording a video. */
+  private xmasCountdown(): Countdown | null {
+    if (!this.xmasActive() || this._replay || this.videoDay) return null;
+    return countdown(new Date(Date.now()), this._hass?.config?.time_zone);
+  }
+
+  private xmasText(c: Countdown): string {
+    if (c.kind === "christmas") return this.t("xmas.christmas");
+    if (c.kind === "clock") return this.t("xmas.clock", { time: formatClock(c.seconds) });
+    return this.t(c.days === 1 ? "xmas.days_one" : "xmas.days_other", { n: c.days });
+  }
+
+  private renderXmasChip() {
+    const c = this.xmasCountdown();
+    if (!c || (this._compact && this._selected)) return nothing;
+    return html`<p class="xmaschip ${c.kind}" role="status"><ha-icon class="xicon" icon=${c.kind === "christmas" ? "mdi:gift-open-outline" : "mdi:pine-tree"} aria-hidden="true"></ha-icon><span class="xtext" .textContent=${this.xmasText(c)}></span></p>`;
+  }
+
+  /**
+   * Christmas mode's clock: a cheap check (no 3D, no render) every 15 s, every second on the 24th. HA's midnight
+   * redraws the presents and windows; the last hour's mm:ss only rewrites the chip's text in the DOM.
+   */
+  private syncXmasTimer() {
+    clearTimeout(this.xmasTimer);
+    this.xmasTimer = undefined;
+    if (!this._config?.xmas || !this.isConnected) return;
+    const c = this.xmasCountdown();
+    const ms = c && (c.kind === "clock" || (c.kind === "days" && c.days <= 1)) ? 1000 : 15_000;
+    this.xmasTimer = setTimeout(() => this.xmasTick(), ms);
+  }
+
+  private xmasTick() {
+    this.xmasTimer = undefined;
+    if (this.xmasSignature() !== this.xmasSig) {
+      this.applyAmbience(); // re-arms the timer
+      this.requestUpdate();
+      return;
+    }
+    const c = this.xmasCountdown();
+    const el = this.renderRoot.querySelector<HTMLElement>(".xmaschip .xtext");
+    const kind = this.renderRoot.querySelector<HTMLElement>(".xmaschip")?.classList;
+    if (c && el && kind?.contains(c.kind)) {
+      const txt = this.xmasText(c);
+      if (el.textContent !== txt) el.textContent = txt;
+    } else if (!!c !== !!el || (c && !kind?.contains(c.kind))) this.requestUpdate();
+    this.syncXmasTimer();
   }
 
   /** Escenas › Luces › Juegos: the card's own roulette (no script). */
@@ -7510,6 +7592,45 @@ export class HaSalon3dCard extends LitElement {
       padding: 0 10px;
     }
     /* the song playing (a shown track skip): a small line under the row, cut with an ellipsis (never scrolls) */
+    .xmaschip {
+      position: absolute;
+      top: 56px;
+      right: 10px;
+      z-index: 3;
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px 5px 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(232, 194, 90, 0.45);
+      background: rgba(14, 16, 22, 0.78);
+      color: #f6e7b8;
+      font: 600 13px/1.3 system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .xmaschip .xicon {
+      --mdc-icon-size: 16px;
+      color: #e8c25a;
+    }
+    .xmaschip.clock {
+      border-color: rgba(232, 80, 80, 0.6);
+    }
+    /* a phone: top right (the readings fill the bottom), below the quick row and its song */
+    .stage.compact .xmaschip {
+      top: 10px;
+      right: 10px;
+      font-size: 12px;
+      padding: 4px 10px 4px 8px;
+    }
+    .stage.compact.hasquick .xmaschip {
+      top: 78px;
+    }
+    .stage.compact.hasquick.hasnow .xmaschip {
+      top: 108px;
+    }
     .qnow {
       position: absolute;
       top: 60px;

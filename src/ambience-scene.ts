@@ -41,7 +41,7 @@ import { beadLayout, bokehLayout, paintDrops, sliderLayout, windowPlanes } from 
  * Ambience drawn in 3D (the vignette is CSS; walls and views are handled by the scene itself): the pumpkin,
  * rain on the windows (manual switch or the real weather) and, from the real weather only, snow and fog.
  */
-export type SceneAmbienceKey = Extract<AmbienceKey, "pumpkin" | "window_rain"> | "window_snow" | "window_fog";
+export type SceneAmbienceKey = Extract<AmbienceKey, "pumpkin" | "window_rain"> | "window_snow" | "window_fog" | "window_frost";
 
 export interface AmbienceEffect {
   object: Object3D;
@@ -431,6 +431,80 @@ function createWindowSnow(room: RoomSpec): AmbienceEffect {
   };
 }
 
+/**
+ * Frost in the corners of the glass (Christmas mode): white feathery patches drawn once on a small canvas per window
+ * (its own aspect, so the corners stay round), on a transparent plane a few millimetres inside the glass, over the
+ * rain, snow or fog. Static: costs nothing per frame; a bit dimmer at night.
+ */
+function createWindowFrost(room: RoomSpec): AmbienceEffect {
+  const texes: CanvasTexture[] = [];
+  const mats: MeshBasicMaterial[] = [];
+  const group = new Group();
+  const panes = windowPanes(room, (w) => {
+    const W = 256;
+    const H = Math.max(64, Math.min(512, Math.round((W * w.height) / Math.max(0.1, w.width))));
+    const [c, g] = canvas(W, H);
+    const R = Math.min(W, H) * 0.42;
+    let seed = Math.floor(w.phase * 1000) + 7;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (const [cx, cy] of [[0, 0], [W, 0], [0, H], [W, H]] as const) {
+      const grad = g.createRadialGradient(cx, cy, 0, cx, cy, R);
+      grad.addColorStop(0, "rgba(255,255,255,0.85)");
+      grad.addColorStop(0.45, "rgba(255,255,255,0.35)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+      // feathery crystals growing out of the corner
+      g.strokeStyle = "rgba(255,255,255,0.55)";
+      g.lineWidth = 1.2;
+      for (let i = 0; i < 9; i++) {
+        const a = (Math.atan2(H / 2 - cy, W / 2 - cx) + (rnd() - 0.5) * 1.5);
+        const len = R * (0.45 + rnd() * 0.5);
+        const ex = cx + Math.cos(a) * len;
+        const ey = cy + Math.sin(a) * len;
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.lineTo(ex, ey);
+        for (let k = 1; k < 5; k++) {
+          const t = k / 5;
+          const px = cx + (ex - cx) * t;
+          const py = cy + (ey - cy) * t;
+          const side = len * 0.12 * (1 - t);
+          g.moveTo(px, py);
+          g.lineTo(px + Math.cos(a + 0.7) * side, py + Math.sin(a + 0.7) * side);
+          g.moveTo(px, py);
+          g.lineTo(px + Math.cos(a - 0.7) * side, py + Math.sin(a - 0.7) * side);
+        }
+        g.stroke();
+      }
+    }
+    const tex = new CanvasTexture(c);
+    tex.colorSpace = SRGBColorSpace;
+    texes.push(tex);
+    const m = new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+    mats.push(m);
+    return m;
+  });
+  for (const p of panes) {
+    p.mesh.position.addScaledVector(p.normal, 0.006);
+    group.add(p.mesh);
+  }
+  const setDay = (day: boolean) => mats.forEach((m) => m.color.set(day ? 0xffffff : 0xa9b8cc));
+  setDay(false);
+  return {
+    object: group,
+    setDay,
+    dispose() {
+      for (const p of panes) p.mesh.geometry.dispose();
+      mats.forEach((m) => m.dispose());
+      texes.forEach(disposeCanvasTexture);
+    },
+  };
+}
+
 /** Fog outside: the glass turns milky (light by day, a dull blue-grey at night). Static: costs nothing per frame. */
 function createWindowFog(room: RoomSpec): AmbienceEffect {
   const [c, g] = canvas(4, 64);
@@ -471,5 +545,6 @@ export function createAmbienceEffect(key: SceneAmbienceKey, room: RoomSpec): Amb
   if (!windowPlanes(room.walls, room.size).length) return null; // no window for the weather
   if (key === "window_snow") return createWindowSnow(room);
   if (key === "window_fog") return createWindowFog(room);
+  if (key === "window_frost") return createWindowFrost(room);
   return createWindowRain(room);
 }

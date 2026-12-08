@@ -247,6 +247,7 @@ residents:                 # opcional; mascotas que viven en la sala (true: las 
   - { name: Nube, model: puppy, color: "#d8c0a0" }
 roulette: { colors: [red, blue, green, yellow], view: table }  # opcional; ruleta propia (ver «Lo lúdico»)
 seasonal: true             # opcional; decoración de temporada por fecha; false la apaga; xmas… la fuerza
+xmas: { entity: input_boolean.modo_navidad }  # opcional; modo Navidad (regalos, nieve y escarcha, cuenta regresiva)
 style: normal              # opcional; normal (por defecto), blueprint o blueprint_night (ver «Plano técnico»)
 view_mode: 3d              # opcional; 3d (por defecto) o top, la sala vista desde arriba (ver «Vista desde arriba»)
 timer_script: script.plano_3d_temporizador  # opcional; «Apagar en 15 / 30 / 60 min» en los paneles (ver «Paneles»)
@@ -1385,6 +1386,32 @@ encendida, la decoración se oculta (usan el mismo sitio). Una habitación sin m
 ```yaml
 seasonal: false               # sin decoración
 seasonal: xmas                # forzar una: halloween | xmas | newyear | fiestas_patrias | spring (para probar)
+```
+
+**Modo Navidad** (`xmas:`; apagado por defecto). Un interruptor para toda la sala, pensado para un ayudante que una
+automatización enciende en diciembre y que cualquiera puede apagar (las opciones de Ambiente son de cada navegador y no
+sirven como interruptor común). Con el modo encendido:
+
+- **Regalos bajo el árbol** (`style: xmas_tree`): uno más cada día de diciembre hasta 24; desde el 25 aparecen
+  abiertos (sin cinta, con papel de seda asomando y la tapa en el suelo). Fuera de diciembre, o con el modo apagado, el
+  árbol tiene sus tres regalos de siempre. Todos se dibujan en pocas mallas (una por color).
+- **Nieve tras las ventanas y escarcha en las esquinas del vidrio.** Es decorativa: no depende de `weather:` (en el
+  hemisferio sur diciembre es verano) y le gana al clima real; la Lluvia en ventana manual le sigue ganando. La nieve
+  se anima a ~30 fps solo con una ventana en cuadro; en Modo ahorro y con movimiento reducido queda quieta. La escarcha
+  es estática.
+- **Cuenta regresiva**: un chip «Faltan 17 días para Navidad» (arriba a la derecha; en el teléfono, bajo la fila de
+  acciones rápidas) que en la última hora del 24 muestra mm:ss y el 25 dice «¡Feliz Navidad!». El reloj solo reescribe
+  el texto del chip (la escena 3D no se redibuja); a la medianoche de Home Assistant se actualizan los regalos. No se
+  muestra al repetir el día ni al grabar un video.
+- Si la configuración tiene un `xmas_tree`, el arbolito de mesa de `seasonal:` se oculta en Navidad (no hay dos árboles).
+
+Todas las fechas se leen en la zona horaria de Home Assistant.
+
+```yaml
+xmas: true                                # por fecha: del 1 al 30 de diciembre (la ventana de seasonal: xmas)
+xmas:
+  entity: input_boolean.modo_navidad           # input_boolean, switch o binary_sensor: el modo sigue su "on"
+  music: media_player.living              # opcional; el reproductor de la música navideña
 ```
 
 **Simon de luces** (Escenas › 3D › Juegos, solo con **Simulación** activa y al menos dos luces). Hasta cuatro
