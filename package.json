@@ -1,7 +1,7 @@
 {
   "name": "ha-plano-3d",
   "license": "MIT",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "private": true,
   "description": "Home Assistant Lovelace card: 3D living + dining room with live lights",
   "type": "module",

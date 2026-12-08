@@ -164,6 +164,9 @@ describe("resolveXmas: halos and moment", () => {
     expect(resolveXmas({ halos: ["light.a", "light.b"], moment: "input_button.sleigh" })).toEqual({ halos: ["light.a", "light.b"], moment: "input_button.sleigh" });
     expect(resolveXmas({ moment: "input_datetime.sleigh" })).toEqual({ moment: "input_datetime.sleigh" });
   });
+  it("takes a timestamp sensor too (a mirrored press: a remote house sees the press time, not the button)", () => {
+    expect(resolveXmas({ moment: "sensor.remote_sleigh" })).toEqual({ moment: "sensor.remote_sleigh" });
+  });
   it("rejects bad ones", () => {
     expect(() => resolveXmas({ halos: "light.a" })).toThrow(/xmas.halos/);
     expect(() => resolveXmas({ halos: ["switch.a"] })).toThrow(/xmas.halos/);
@@ -226,6 +229,12 @@ describe("momentFired", () => {
     expect(momentFired("2026-12-24T20:00:00+00:00", press, at + MOMENT_FRESH_MS + 1)).toBe(false);
     expect(momentFired("2026-12-24T20:00:00+00:00", press, at + 8 * 3600_000)).toBe(false);
     expect(MOMENT_FRESH_MS).toBe(90_000);
+  });
+  it("a timestamp sensor's state (microseconds, UTC offset) is the press time", () => {
+    const press = "2026-12-25T03:00:00.123456+00:00";
+    const at = Date.parse("2026-12-25T03:00:00.123Z");
+    expect(momentFired("2026-12-24T20:00:00+00:00", press, at + 3000, "2026-12-25T03:10:00+00:00")).toBe(true);
+    expect(momentFired("2026-12-24T20:00:00+00:00", press, at + MOMENT_FRESH_MS + 1, "2026-12-25T03:00:01+00:00")).toBe(false);
   });
   it("a value that is not a time (an input_select, a counter) is judged by the entity's last_changed", () => {
     const changed = "2026-12-25T03:00:00+00:00";

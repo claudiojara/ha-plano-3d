@@ -16,7 +16,10 @@ export interface XmasConfig {
   music?: string;
   /** lights whose halo pulses with the Christmas lights while the music plays */
   halos?: string[];
-  /** the shared midnight signal (an input_button or input_datetime): each new value sends the sleigh over the roof */
+  /**
+   * the shared midnight signal (an input_button, an input_datetime, or a timestamp sensor with the press time, e.g. a
+   * mirrored one): each new value sends the sleigh over the roof
+   */
   moment?: string;
   /** sensor with the halo lights' real colors while the music plays (live-color.ts); drawn instead of their HA state */
   live_color?: string;
@@ -30,7 +33,7 @@ export interface XmasConfig {
 const ENTITY = /^(input_boolean|switch|binary_sensor)\.[a-z0-9_]+$/;
 const MUSIC = /^(media_player|binary_sensor)\.[a-z0-9_]+$/;
 const LIGHT = /^light\.[a-z0-9_]+$/;
-const MOMENT = /^(input_button|input_datetime|button)\.[a-z0-9_]+$/;
+const MOMENT = /^(input_button|input_datetime|button|sensor)\.[a-z0-9_]+$/;
 const SENSOR = /^sensor\.[a-z0-9_]+$/;
 const PREFIX = /^[a-z0-9_]+$/;
 const XMAS_KEYS = ["entity", "music", "halos", "moment", "live_color", "live_color_prefix"];
@@ -57,7 +60,7 @@ export function resolveXmas(v: unknown): XmasConfig | null {
     out.halos = [...(o.halos as string[])];
   }
   if (o.moment !== undefined) {
-    if (typeof o.moment !== "string" || !MOMENT.test(o.moment)) throw new Error("`xmas.moment` must be an input_button, input_datetime or button");
+    if (typeof o.moment !== "string" || !MOMENT.test(o.moment)) throw new Error("`xmas.moment` must be an input_button, input_datetime, button or (timestamp) sensor");
     out.moment = o.moment;
   }
   if (o.live_color !== undefined) {
