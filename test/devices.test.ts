@@ -366,6 +366,32 @@ describe("style: xmas_tree (a Christmas tree whose lights are the switch)", () =
     ]);
   });
 
+  it("takes an optional size: one factor, or a width and a height (narrower than tall)", () => {
+    const [a, b] = resolveDevices(
+      {
+        switches: [
+          { entity: "switch.a", position: [2, 1, 0], style: "xmas_tree", size: 0.8 },
+          { entity: "switch.b", position: [3, 1, 0], style: "xmas_tree", size: { width: 0.6, height: 0.85 } },
+        ],
+      },
+      ROOM,
+    );
+    expect(a.size).toEqual({ width: 0.8, height: 0.8 });
+    expect(b.size).toEqual({ width: 0.6, height: 0.85 });
+    const [plain] = resolveDevices({ switches: [{ entity: "switch.c", position: [2, 1, 0], style: "xmas_tree", size: 1 }] }, ROOM);
+    expect(plain.size).toBeUndefined();
+  });
+
+  it("rejects a bad size or a size on anything but a tree", () => {
+    const err = (item: Record<string, unknown>) => () => resolveDevices({ switches: [{ entity: "switch.a", position: [2, 1, 0], ...item }] }, ROOM);
+    expect(err({ style: "xmas_tree", size: 0 })).toThrow("switches[0].size");
+    expect(err({ style: "xmas_tree", size: 3 })).toThrow("switches[0].size");
+    expect(err({ style: "xmas_tree", size: "big" })).toThrow("switches[0].size");
+    expect(err({ style: "xmas_tree", size: { width: 0.5 } })).toThrow("switches[0].size");
+    expect(err({ style: "xmas_lights", walls: ["south"], position: undefined, size: 0.8 })).toThrow("only for style: xmas_tree");
+    expect(err({ size: 0.8 })).toThrow("only for style: xmas_tree");
+  });
+
   it("shows a pine tree in the menu", () => {
     const [tree] = resolveDevices({ switches: [{ entity: "switch.luces_navidad", position: [2, 1, 0], style: "xmas_tree" }] }, ROOM);
     expect(deviceIcon(tree, { entity_id: "switch.luces_navidad", state: "on", attributes: {} } as HassEntity)).toBe("mdi:pine-tree");

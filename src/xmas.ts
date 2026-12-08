@@ -112,6 +112,23 @@ export function formatClock(seconds: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** A Christmas tree's size against the default one: `width` across (branches and the presents around it), `height` up. */
+export interface TreeSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * The scale of a tree's root (`tree`) and the correction for the presents group inside it (`gifts`): the tree takes
+ * `base` (0.32 on furniture, else 1) times its size, width across and height up; the presents end up scaled by the
+ * width alone on every axis, so their rings follow the narrower branches and the boxes keep their shape.
+ */
+export function treeScale(size: TreeSize | undefined, base: number): { tree: [number, number, number]; gifts: [number, number, number] } {
+  const w = base * (size?.width ?? 1);
+  const h = base * (size?.height ?? 1);
+  return { tree: [w, h, w], gifts: [1, w / h, 1] };
+}
+
 export interface Gifts {
   count: number;
   opened: boolean;

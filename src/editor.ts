@@ -819,6 +819,7 @@ export class SalonCardEditor extends LitElement {
               if (key === "switches" && v.switch_style !== undefined && v.switch_style !== style) {
                 const firstWindow = placementOptions(room, "covers")[0]?.slice("window:".length);
                 delete patch.place;
+                if (v.switch_style !== "xmas_tree") patch.size = undefined; // only a tree has a size
                 if (v.switch_style === "xmas_lights") Object.assign(patch, { style: "xmas_lights", walls: ["south"], window: undefined, position: undefined, furniture: undefined });
                 else if (v.switch_style === "xmas_window" && firstWindow) Object.assign(patch, { style: "xmas_window", window: firstWindow, walls: undefined, stars: undefined, reindeer: undefined, position: undefined, furniture: undefined });
                 else if (v.switch_style === "xmas_window") return; // a room without windows: nothing to hang them on

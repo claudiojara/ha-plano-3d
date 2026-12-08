@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/layout";
-import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, resolveXmas, sleighPose, SLEIGH_MS, xmasOn } from "../src/xmas";
+import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, resolveXmas, sleighPose, SLEIGH_MS, treeScale, xmasOn } from "../src/xmas";
 
 const at = (iso: string) => new Date(iso);
 const CL = "America/Santiago";
@@ -100,6 +100,29 @@ describe("giftLayout", () => {
     const g = giftLayout(24).filter((x) => x.y === 0);
     for (let i = 0; i < g.length; i++)
       for (let j = i + 1; j < g.length; j++) expect(Math.hypot(g[i].x - g[j].x, g[i].z - g[j].z)).toBeGreaterThan(0.1);
+  });
+});
+
+describe("treeScale", () => {
+  it("no size: the tree's own scale on every axis, presents unchanged", () => {
+    expect(treeScale(undefined, 1)).toEqual({ tree: [1, 1, 1], gifts: [1, 1, 1] });
+    expect(treeScale(undefined, 0.32)).toEqual({ tree: [0.32, 0.32, 0.32], gifts: [1, 1, 1] });
+  });
+  it("a narrow tree: width across, height up; the presents' rings shrink with the width and keep their shape", () => {
+    const s = treeScale({ width: 0.6, height: 0.9 }, 1);
+    expect(s.tree).toEqual([0.6, 0.9, 0.6]);
+    // net scale of the presents = tree x gifts: uniform, by the width
+    const net = s.tree.map((v, i) => v * s.gifts[i]);
+    for (const v of net) expect(v).toBeCloseTo(0.6, 9);
+    // the outer ring (r 0.68) now sits inside the narrower branches' footprint
+    const outer = Math.max(...giftLayout(24).map((g) => Math.hypot(g.x, g.z)));
+    expect(outer * net[0]).toBeLessThan(0.45);
+  });
+  it("combines with a tree on furniture", () => {
+    const s = treeScale({ width: 0.5, height: 0.5 }, 0.32);
+    expect(s.tree[0]).toBeCloseTo(0.16, 9);
+    expect(s.tree[1]).toBeCloseTo(0.16, 9);
+    expect(s.gifts).toEqual([1, 1, 1]);
   });
 });
 

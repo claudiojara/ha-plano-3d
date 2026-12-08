@@ -772,6 +772,7 @@ switches:                        # switch.*, fan.*, input_boolean.*: en un punto
   - entity: input_boolean.arbolito
     position: [4.3, 3.1, 0]
     style: xmas_tree             # un árbol de Navidad en el suelo (o uno chico sobre un mueble): sus luces son el switch
+    size: { width: 0.7, height: 0.85 }  # opcional, solo xmas_tree; o un número (size: 0.8) para ambos
 ```
 
 - **Ubicación.** Una abertura admite una persiana o cortina y una hoja (un sensor o un cover de garaje), no dos de
@@ -818,6 +819,8 @@ switches:                        # switch.*, fan.*, input_boolean.*: en un punto
   **Velocidad** y **Oscilar** si los admite. Las persianas, puertas y el clima siempre abren su panel al tocarlos: un
   toque no debería mover una persiana ni cambiar un termostato.
 - **Luces de Navidad.** `style: xmas_tree` dibuja un árbol en maceta con adornos, regalos y una guirnalda en espiral;
+  `size` lo achica o agranda respecto del árbol por defecto (de 0,3 a 2): un número escala todo, `{ width, height }`
+  separa el ancho (ramas y anillos de regalos, que conservan su forma) del alto, para un árbol más angosto;
   `style: xmas_lights` pone las luces afuera de la casa: una guirnalda multicolor colgando de los aleros de `walls`,
   una cortina de estrellas en `stars` (desde dentro se ve por sus ventanas) y un reno blanco de alambre con luces
   amarillas en el techo (`reindeer`). `style: xmas_window` cuelga una guirnalda cálida tipo cascada (blanco cálido,

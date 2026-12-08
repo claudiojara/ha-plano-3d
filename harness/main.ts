@@ -165,6 +165,12 @@ if (tree) {
   const sw = params.get("xmas")
     ? { entity: "switch.luces_navidad", name: "Luces de Navidad", style: "xmas_lights", walls: ["south", "east"], stars: "east", reindeer: [6.6, 0.4], tap_action: "toggle" }
     : { entity: "switch.luces_navidad", name: "Luces de Navidad", position: room === "generic" ? [4.4, 0.6, 0] : [4.3, 3.15, 0], style: "xmas_tree", tap_action: "toggle" };
+  // ?tree_size=0.8 or WIDTHxHEIGHT (e.g. 0.6x0.85): the tree's `size`
+  const size = params.get("tree_size");
+  if (size && !params.get("xmas")) {
+    const [w, h] = size.split("x").map(Number);
+    (sw as Record<string, unknown>).size = h ? { width: w, height: h } : w;
+  }
   cfg.switches = [...(cfg.switches ?? []), sw];
 }
 // ?xmas_window=on|off: warm white icicle lights along the top of the east window, by the dining table (style: xmas_window)

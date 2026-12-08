@@ -12,6 +12,7 @@ import { resolvePower } from "./power";
 import type { FurnitureItem, Opening, RoomSpec, WallName } from "./room";
 import { resolveTapAction, type TapAction } from "./menu-config";
 import type { HassEntity, RoomPosition } from "./types";
+import type { TreeSize } from "./xmas";
 
 export type DeviceKind = "cover" | "opening" | "climate" | "switch";
 export type CoverStyle = "blind" | "curtain";
@@ -55,6 +56,8 @@ export interface DeviceConfig {
   unit?: ClimateUnit;
   /** switches (not fans): drawn as a Christmas tree (`style: xmas_tree`), lights outside the house (`style: xmas_lights`) or along a window (`style: xmas_window`) */
   look?: "xmas_tree" | "xmas_lights" | "xmas_window";
+  /** xmas_tree: its size against the default tree (omitted: 1 × 1); width shrinks the branches and the presents' rings */
+  size?: TreeSize;
   /** xmas_window: the window whose top (inside, along the curtain rod) carries the string */
   window?: OpeningRef;
   /** xmas_lights: the walls whose eaves (outside, along the top) carry the string, in order */
@@ -196,6 +199,11 @@ export function resolveDevices(cfg: Partial<Record<DeviceKey, unknown>>, room: R
           if (domainOf(d.entity) === "fan") throw new Error(`${at}.style: ${item.style} is for a switch or input_boolean (its lights), not a fan`);
           d.look = item.style;
         }
+        if (item.size !== undefined) {
+          if (d.look !== "xmas_tree") throw new Error(`${at}.size is only for style: xmas_tree`);
+          const size = resolveTreeSize(item.size, `${at}.size`);
+          if (size) d.size = size;
+        }
       }
       if (!virtual) {
         const power = resolvePower(item.power, at);
@@ -210,6 +218,26 @@ export function resolveDevices(cfg: Partial<Record<DeviceKey, unknown>>, room: R
     });
   }
   return out;
+}
+
+/** Smallest and largest factor for a tree's `size` (a twig or a giant would only look broken). */
+const TREE_SIZE_MIN = 0.3;
+const TREE_SIZE_MAX = 2;
+
+/** `size: 0.8` (both ways) or `size: { width, height }`; 1 × 1 resolves to nothing (the default tree). */
+function resolveTreeSize(raw: unknown, at: string): TreeSize | undefined {
+  const factor = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= TREE_SIZE_MIN && v <= TREE_SIZE_MAX;
+  const range = `a number from ${TREE_SIZE_MIN} to ${TREE_SIZE_MAX}`;
+  let size: TreeSize;
+  if (typeof raw === "number") {
+    if (!factor(raw)) throw new Error(`${at} must be ${range} (or { width, height })`);
+    size = { width: raw, height: raw };
+  } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const { width, height } = raw as Record<string, unknown>;
+    if (!factor(width) || !factor(height)) throw new Error(`${at} needs width and height, each ${range}`);
+    size = { width: width as number, height: height as number };
+  } else throw new Error(`${at} must be ${range} or { width, height }`);
+  return size.width === 1 && size.height === 1 ? undefined : size;
 }
 
 function placeOnOpening(d: DeviceConfig, item: Record<string, unknown>, room: RoomSpec, at: string, kind: "cover" | "opening") {

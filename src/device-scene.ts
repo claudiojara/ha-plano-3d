@@ -43,7 +43,7 @@ import type { Opening, RoomSpec, WallName } from "./room";
 import type { RoomPosition } from "./types";
 import { bounceScale, BOUNCE_MS } from "./feedback";
 import { bulbLevel, FAST_SPEED, stepMs, type PulseMode } from "./pulse";
-import { GIFT_COLORS, giftBoxes, giftLayout, RIBBON_COLORS, type GiftBox, type Gifts, type GiftSpot } from "./xmas";
+import { GIFT_COLORS, giftBoxes, giftLayout, RIBBON_COLORS, treeScale, type GiftBox, type Gifts, type GiftSpot } from "./xmas";
 
 /** how far a device on a cut-away wall fades (the wall itself goes to 0.07) */
 export const GHOST_FADE = 0.3;
@@ -77,6 +77,8 @@ interface DeviceRig {
   bounce?: number;
   /** the rig's resting scale (a fan or a tree on furniture is drawn smaller) */
   baseScale?: number;
+  /** a non-uniform resting scale (a tree with `size`), kept through the tap bounce; wins over baseScale */
+  baseScaleXYZ?: [number, number, number];
   /** `style: xmas_tree` / `xmas_lights`: the switch's string lights and the last twinkle step drawn */
   tree?: Twinkle;
   /** `style: xmas_tree`: the presents under it (rebuilt when Christmas mode or the day changes) */
@@ -546,10 +548,11 @@ export class DeviceLayer {
   private buildTree(rig: DeviceRig, add: (g: BufferGeometry, m: Material, p?: Object3D, outline?: boolean) => Mesh) {
     const furniture = rig.cfg.furniture ? this.room.furniture.find((x) => x.name === rig.cfg.furniture) : undefined;
     const at: RoomPosition = furniture ? furnitureTop(furniture) : [rig.cfg.position![0], rig.cfg.position![1], 0];
-    const k = furniture ? 0.32 : 1;
-    rig.baseScale = k;
+    const scale = treeScale(rig.cfg.size, furniture ? 0.32 : 1);
+    const [, k] = scale.tree; // height: where the star and the anchor sit
+    rig.baseScaleXYZ = scale.tree;
     rig.root.position.copy(this.w(at[0], at[1], at[2]));
-    rig.root.scale.setScalar(k);
+    rig.root.scale.set(...scale.tree);
     // presents facing the room's home camera
     rig.root.rotation.y = Math.atan2(this.room.camera.dirWide[0], this.room.camera.dirWide[2]);
     // pot, trunk, four tiers of branches
@@ -587,6 +590,7 @@ export class DeviceLayer {
     ball.dispose();
     // presents under the tree (Christmas mode: one more each day, opened on the 25th)
     rig.gifts = new Group();
+    rig.gifts.scale.set(...scale.gifts);
     rig.root.add(rig.gifts);
     this.fillGifts(rig.gifts);
     // the star
@@ -1012,7 +1016,9 @@ export class DeviceLayer {
       if (r.bounce !== undefined) {
         const k = (now - r.bounce) / BOUNCE_MS;
         const base = r.baseScale ?? (r.cfg.kind === "switch" && r.cfg.furniture && domainOf(r.cfg.entity) === "fan" ? 0.45 : 1);
-        r.root.scale.setScalar(base * (k >= 1 ? 1 : bounceScale(k)));
+        const b = k >= 1 ? 1 : bounceScale(k);
+        if (r.baseScaleXYZ) r.root.scale.set(...r.baseScaleXYZ).multiplyScalar(b);
+        else r.root.scale.setScalar(base * b);
         if (k >= 1) r.bounce = undefined;
         else keep = true;
       }
