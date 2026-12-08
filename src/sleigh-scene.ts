@@ -40,7 +40,9 @@ import {
   Vector3,
   type AnimationAction,
   type AnimationClip,
+  type Bone,
   type Object3D,
+  type SkinnedMesh,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
@@ -48,7 +50,7 @@ import { dustCount, groundGlow, makeFlight, ribbonStrip, sleighScale, type Fligh
 import { canSwap, keepTrack, ModelCache, sleighModelUrl } from "./sleigh-model";
 import { crossed, exitFx, finaleFlash, finaleSpot, glowLevel, rainOn, WAVE_K } from "./sleigh-fx";
 import { GIFT_COLORS, giftBoxes, RIBBON_COLORS, SLEIGH_MS } from "./xmas";
-import { giftAt, planThrow, RELEASE_K, throwArmTime, THROWN_GIFT, type GiftThrow } from "./gift-throw";
+import { giftAt, handOffset, planThrow, RELEASE_K, THROW_K, throwArmTime, THROWN_GIFT, type GiftThrow } from "./gift-throw";
 import { VERSION } from "./version";
 
 interface SleighModel {
@@ -191,6 +193,18 @@ function boxSleigh(): Group {
 }
 
 /** Wraps a body so the path point is the middle of its bounding box; returns the wrapper and its length (x). */
+/** The model's right mitten: its arm bone and the hand's offset in that bone's space (rest pose). */
+function mittenOf(holder: Object3D): { bone: Bone; offset: Vector3 } | undefined {
+  const bone = holder.getObjectByName("arm_r") as Bone | undefined;
+  if (!bone) return undefined;
+  let offset: Vector3 | undefined;
+  holder.traverse((o) => {
+    const m = o as SkinnedMesh;
+    if (!offset && m.isSkinnedMesh && m.skeleton.bones.includes(bone)) offset = handOffset(m, bone);
+  });
+  return offset && { bone, offset };
+}
+
 function centred(body: Object3D): { holder: Group; length: number } {
   const box = new Box3().setFromObject(body);
   const c = box.getCenter(new Vector3());
@@ -202,7 +216,7 @@ function centred(body: Object3D): { holder: Group; length: number } {
 
 export class SleighLayer {
   private root?: Group;
-  private body?: { holder: Group; length: number; model: boolean; mixer?: AnimationMixer; trot?: AnimationAction; wave?: AnimationAction; glows: Object3D[] };
+  private body?: { holder: Group; length: number; model: boolean; mixer?: AnimationMixer; trot?: AnimationAction; wave?: AnimationAction; glows: Object3D[]; mitten?: { bone: Bone; offset: Vector3 } };
   private ribbon?: Mesh;
   private dust?: Points;
   private glow?: Mesh;
@@ -234,8 +248,8 @@ export class SleighLayer {
   /** the present thrown from the sack after the finale (a closed box, as the pile's) and its landing sparkle */
   private gift?: Group;
   private landFlash?: Sprite;
-  /** where this flight's present lands (none: still, or no tree) and its arc, planned at the release */
-  private toss?: { spot: { pos: V3; yaw: number; scale: number }; plan?: GiftThrow };
+  /** where this flight's present lands (none: still, or no tree) and its arc, planned at the release's frame (`launchK`) */
+  private toss?: { spot: { pos: V3; yaw: number; scale: number }; plan?: GiftThrow; launchK?: number };
   /** the wave clip is posing the throw */
   private throwing = false;
   /** the model's clone, made once and flown again on every launch */
@@ -490,26 +504,51 @@ export class SleighLayer {
     wave.time = t;
   }
 
-  /** The thrown present: planned when it leaves the hand, flying, bouncing, resting with a sparkle, fading out. */
+  /**
+   * The throwing hand now (world): the model's right mitten (its arm bone as posed this frame), else the box sleigh's
+   * sack, else the sleigh itself.
+   */
+  private hand(): Vector3 {
+    const m = this.body?.mitten;
+    if (m) {
+      m.bone.updateWorldMatrix(true, false);
+      return m.bone.localToWorld(m.offset.clone());
+    }
+    const h = this.body?.holder.getObjectByName("sack") ?? this.root!;
+    return h.getWorldPosition(new Vector3());
+  }
+
+  /**
+   * The thrown present: in the mitten while the arm winds up, then planned from the hand of the first frame past the
+   * release (wherever the sleigh really is), flying, bouncing, resting with a sparkle, fading out.
+   */
   private paintGift(k: number) {
     const toss = this.toss;
     const gift = this.gift!;
-    if (!toss || k < RELEASE_K) {
+    if (!toss || k < THROW_K) {
       gift.visible = this.landFlash!.visible = false;
       return;
     }
     const { spot } = toss;
-    if (!toss.plan) {
-      const hand = this.body?.holder.getObjectByName("arm_r") ?? this.body?.holder.getObjectByName("sack") ?? this.root!;
-      const p = hand.getWorldPosition(new Vector3());
-      toss.plan = planThrow([p.x, p.y, p.z], spot.pos, this.room, spot.pos[1] + (THROWN_GIFT.h / 2) * spot.scale);
+    gift.scale.setScalar(spot.scale);
+    if (k < RELEASE_K) {
+      gift.visible = true;
+      gift.position.copy(this.hand());
+      gift.rotation.set(0, spot.yaw - 1.2, 0);
+      for (const c of gift.children) ((c as Mesh).material as MeshLambertMaterial).opacity = 1;
+      this.landFlash!.visible = false;
+      return;
     }
-    const s = giftAt(k, toss.plan);
+    if (!toss.plan) {
+      const p = this.hand();
+      toss.plan = planThrow([p.x, p.y, p.z], spot.pos, this.room, spot.pos[1] + (THROWN_GIFT.h / 2) * spot.scale);
+      toss.launchK = k;
+    }
+    const s = giftAt(k, toss.plan, toss.launchK);
     gift.visible = s.visible;
     if (gift.visible) {
       gift.position.set(...s.pos);
       gift.rotation.set(s.rot[0], spot.yaw + s.rot[1], s.rot[2]);
-      gift.scale.setScalar(spot.scale);
       for (const c of gift.children) ((c as Mesh).material as MeshLambertMaterial).opacity = s.opacity;
     }
     const f = this.landFlash!;
@@ -539,7 +578,7 @@ export class SleighLayer {
     const glows = model ? GLOW_NODES.map((n) => b.holder.getObjectByName(n)).filter((o): o is Object3D => !!o) : [];
     b.holder.traverse((o) => (o.raycast = () => {}));
     this.root!.add(b.holder);
-    this.body = { ...b, model, mixer, trot, wave, glows };
+    this.body = { ...b, model, mixer, trot, wave, glows, mitten: model ? mittenOf(b.holder) : undefined };
     this.spark!.scale.setScalar(b.length * 1.1);
     this.rescale();
   }

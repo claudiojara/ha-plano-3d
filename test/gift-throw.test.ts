@@ -65,24 +65,48 @@ describe("the gift's flight", () => {
       expect(end.rot[0]).toBeCloseTo(0, 5);
       expect(end.rot[2]).toBeCloseTo(0, 5);
     });
-    it(`${name}: never crosses a wall (enters the room above it) and drops straight down onto the spot`, () => {
+    it(`${name}: never crosses a wall (enters the room above it)`, () => {
       let prev = plan.at(0).pos;
       for (let i = 1; i <= 400; i++) {
-        const s = (i / 400) * plan.duration;
-        const p = plan.at(s).pos;
+        const p = plan.at((i / 400) * plan.duration).pos;
         if (!inside(prev) && inside(p)) expect(p[1]).toBeGreaterThan(ROOM.height);
-        // inside the room and below the walls top, it is right over its spot (no furniture in its way)
-        if (p[1] < ROOM.height && inside(p)) expect(Math.hypot(p[0] - LAND[0], p[2] - LAND[2])).toBeLessThan(1e-6);
         prev = p;
       }
     });
-    it(`${name}: a believable toss (1.2 to 3 s, spinning while it falls)`, () => {
-      expect(plan.duration).toBeGreaterThanOrEqual(1.2);
+    it(`${name}: a believable toss (0.6 to 3 s, spinning while it falls)`, () => {
+      expect(plan.duration).toBeGreaterThanOrEqual(0.6);
       expect(plan.duration).toBeLessThanOrEqual(3);
       const mid = plan.at(plan.duration / 2).rot;
       expect(Math.abs(mid[0]) + Math.abs(mid[2])).toBeGreaterThan(0.5);
     });
   }
+  describe("from the hand over the tree, inside the room", () => {
+    const from: [number, number, number] = [0.9, 1.9, -0.6];
+    const plan = planThrow(from, LAND, ROOM, REST);
+    const pts = Array.from({ length: 401 }, (_, i) => plan.at((i / 400) * plan.duration).pos);
+    it("leaves the hand exactly and lands on the spot", () => {
+      expect(plan.at(0).pos).toEqual(from);
+      expect(pts[400]![0]).toBeCloseTo(LAND[0], 5);
+      expect(pts[400]![1]).toBeCloseTo(REST, 5);
+    });
+    it("is a short visible toss, never up to the ceiling: lifts a little over the hand, then falls", () => {
+      const peak = Math.max(...pts.map((p) => p[1]));
+      expect(peak).toBeGreaterThan(from[1] + 0.1);
+      expect(peak).toBeLessThan(from[1] + 0.5);
+      expect(plan.duration).toBeGreaterThan(0.8);
+      expect(plan.duration).toBeLessThan(2);
+    });
+    it("is one ballistic arc: even over the floor, constant downward curvature, no jumps", () => {
+      const dt = plan.duration / 400;
+      for (let i = 1; i < 400; i++) {
+        const [a, b, c] = [pts[i - 1]!, pts[i]!, pts[i + 1]!];
+        expect(b[0] - a[0]).toBeCloseTo(c[0] - b[0], 9);
+        expect(b[2] - a[2]).toBeCloseTo(c[2] - b[2], 9);
+        expect((c[1] - 2 * b[1] + a[1]) / dt ** 2).toBeCloseTo(-4.9, 3);
+        expect(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])).toBeLessThan(0.05);
+      }
+    });
+  });
   it("bounces softly once on the floor, then stays", () => {
     const plan = planThrow([0.5, 3, 0.2], LAND, ROOM, REST);
     const hit = plan.at(plan.duration);
@@ -106,6 +130,11 @@ describe("the gift over the flight", () => {
     expect(giftAt(0.94, plan).opacity).toBeGreaterThan(0);
     expect(giftAt(0.94, plan).opacity).toBeLessThan(1);
     expect(giftAt(0.99, plan).visible).toBe(false);
+  });
+  it("starts at the hand of the frame that launched it, however late that frame came", () => {
+    const late = RELEASE_K + 0.02;
+    expect(giftAt(late, plan, late).pos).toEqual(plan.at(0).pos);
+    expect(giftAt(late - 0.001, plan, late).visible).toBe(false);
   });
   it("sparkles a moment when it lands", () => {
     const land = RELEASE_K + (plan.duration * 1000) / SLEIGH_MS;

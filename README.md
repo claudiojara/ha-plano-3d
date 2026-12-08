@@ -1431,9 +1431,9 @@ sirven como interruptor común). Con el modo encendido:
   los cascabeles brillan, visibles ya desde lejos. A los 9 s, sobre el árbol (`style: xmas_tree`; sin árbol, sobre el
   centro de la sala), cae una lluvia de destellos y la estrella da un fogonazo; el 25 los regalos se abren en ese
   instante y no antes (la ráfaga dorada de violet-fall-card se sincroniza con `burst_delay=9000`). Con árbol, quien
-  conduce levanta el brazo y lanza un regalo del saco: cae en arco girando, entra a la sala por encima de los muros,
-  baja derecho a un hueco junto al árbol (frente a la cámara, fuera de las ramas y dentro del alcance de la pila),
-  rebota suave y queda ahí con un destello hasta desvanecerse antes del final; no cambia los regalos del día. Al final el trineo
+  conduce levanta el brazo con un regalo en la mano y lo lanza desde donde va el trineo en ese instante: sube un poco,
+  cae en un solo arco continuo girando (si se lanza desde fuera, entra por encima de los muros) hasta un hueco junto
+  al árbol (frente a la cámara, fuera de las ramas y dentro del alcance de la pila), rebota suave y queda ahí con un destello hasta desvanecerse antes del final; no cambia los regalos del día. Al final el trineo
   se encoge en un punto de luz que estalla en una estrella de cuatro puntas. Si hay un reno en el techo
   (`xmas_lights` con `reindeer`), al paso cercano del trineo se levanta sobre las patas traseras, saluda con una pata
   delantera y sus focos titilan más fuerte unos 2,6 s, y vuelve suave a su pose. El modelo (`ha-plano-3d-sleigh.glb`,

@@ -1,11 +1,13 @@
 /**
- * `xmas.moment`'s thrown present: after the finale over the tree, the gift-bringer raises the free arm and tosses a
- * present from the sack; it flies in an arc, spinning, enters the room above the walls, drops straight onto a clear
- * spot beside the tree, bounces softly once and rests there with a small sparkle, fading out before the flight ends
+ * `xmas.moment`'s thrown present: after the finale over the tree, the gift-bringer raises the free arm with a present
+ * in the mitten and tosses it; it leaves the hand where the sleigh really is at that frame, flies one continuous
+ * ballistic arc (a short lift, then down; over the walls when thrown from outside), spinning, lands on a clear spot
+ * beside the tree, bounces softly once and rests there with a small sparkle, fading out before the flight ends
  * (the day's pile is never changed). Pure functions of the flight's fraction `k` and of seconds since the release;
  * never with reduced motion or in Modo ahorro (the sleigh only hovers then), never without a tree.
  * World coordinates as sleigh-path.ts: y up, the room centred on the origin, the floor at y = 0.
  */
+import { Vector3, type Bone, type SkinnedMesh } from "three";
 import type { V3 } from "./sleigh-path";
 import { SLEIGH_MS, type GiftSpot } from "./xmas";
 
@@ -53,49 +55,49 @@ export interface GiftThrow {
   at(s: number): GiftPose;
 }
 
-const G = 9.8;
-/** The horizontal travel ends here (fraction of the flight); from then on it only drops. */
-const OVER = 0.7;
-/** Over the walls' top by at least this (m) when entering the room or reaching its spot. */
+/** A toy's gravity (m/s²): the arc reads at the flight's pace (a real 9.8 is over in a blink). */
+const G = 4.9;
+/** It rises at least this much (m) above the hand before falling: it is tossed, not dropped. */
+const LIFT = 0.2;
+/** Over the walls' top by at least this (m) when entering the room from outside. */
 const CLEAR = 0.1;
+const MIN_S = 0.6;
+const MAX_S = 3;
 const BOUNCE_S = 0.32;
 const BOUNCE_H = 0.05;
 const SPIN_X = 2; // whole turns: it lands upright
 const SPIN_Z = 1;
 const SPIN_Y = 1.2;
 
-const easeOut = (x: number) => 1 - (1 - x) ** 2;
-
 /**
- * The toss from `from` (the sack) to `land` (floor point; it rests with its centre at `restY`): the shortest arc that
- * enters the room over the walls and is right over its spot before dropping under their top.
+ * The toss from `from` (the hand) to `land` (floor point; it rests with its centre at `restY`): one ballistic arc
+ * (straight and even over the floor, a parabola in height under `G`), the shortest that lifts at least LIFT over the
+ * hand and, thrown from outside, enters the room above the walls.
  */
 export function planThrow(from: V3, land: V3, room: ThrowRoom, restY: number): GiftThrow {
   const [x0, y0, z0] = from;
   const inside = (x: number, z: number) => Math.abs(x) <= room.length / 2 && Math.abs(z) <= room.depth / 2;
   const top = room.height + CLEAR;
-  const make = (T: number) => {
+  const arc = (T: number) => {
     const a = (G * T * T) / 2;
-    const y = (u: number) => y0 + (restY - y0) * u + a * u * (1 - u);
-    const h = (u: number) => easeOut(Math.min(1, u / OVER));
-    return { y, h };
+    return (u: number) => y0 + (restY - y0) * u + a * u * (1 - u);
   };
   const fits = (T: number) => {
-    const { y, h } = make(T);
-    if (y(OVER) < top) return false;
+    const y = arc(T);
+    let peak = y0;
     let was = inside(x0, z0);
     for (let i = 1; i <= 200; i++) {
-      const u = (i / 200) * OVER;
-      const f = h(u);
-      const now = inside(x0 + (land[0] - x0) * f, z0 + (land[2] - z0) * f);
+      const u = i / 200;
+      peak = Math.max(peak, y(u));
+      const now = inside(x0 + (land[0] - x0) * u, z0 + (land[2] - z0) * u);
       if (now && !was && y(u) < top) return false;
       was = now;
     }
-    return true;
+    return peak >= y0 + LIFT;
   };
-  let T = 1.2;
-  while (T < 3 && !fits(T)) T += 0.05;
-  const { y, h } = make(T);
+  let T = MIN_S;
+  while (T < MAX_S && !fits(T)) T += 0.02;
+  const y = arc(T);
   return {
     duration: T,
     at(s: number): GiftPose {
@@ -106,9 +108,8 @@ export function planThrow(from: V3, land: V3, room: ThrowRoom, restY: number): G
         return { pos: [land[0], restY + hop, land[2]], rot: [0, 0, wobble], landed: true };
       }
       const u = Math.max(0, s / T);
-      const f = h(u);
       return {
-        pos: [x0 + (land[0] - x0) * f, y(u), z0 + (land[2] - z0) * f],
+        pos: [x0 + (land[0] - x0) * u, y(u), z0 + (land[2] - z0) * u],
         rot: [SPIN_X * 2 * Math.PI * u, SPIN_Y * (u - 1), SPIN_Z * 2 * Math.PI * u],
         landed: false,
       };
@@ -116,12 +117,40 @@ export function planThrow(from: V3, land: V3, room: ThrowRoom, restY: number): G
   };
 }
 
+/**
+ * The mitten on a skinned arm, in the bone's own space: the far end (from the shoulder, the bone's origin) of the
+ * vertices skinned to `bone`, averaged over the last 15 %. World: `bone.localToWorld(offset)` with its pose current.
+ */
+export function handOffset(mesh: SkinnedMesh, bone: Bone): Vector3 | undefined {
+  const i = mesh.skeleton.bones.indexOf(bone);
+  const g = mesh.geometry;
+  const pos = g.getAttribute("position");
+  const idx = g.getAttribute("skinIndex");
+  const wt = g.getAttribute("skinWeight");
+  if (i < 0 || !pos || !idx || !wt) return undefined;
+  const toBone = mesh.skeleton.boneInverses[i]!.clone().multiply(mesh.bindMatrix);
+  const pts: Vector3[] = [];
+  for (let v = 0; v < pos.count; v++)
+    for (let c = 0; c < 4; c++)
+      if (idx.getComponent(v, c) === i && wt.getComponent(v, c) > 0.5) {
+        pts.push(new Vector3().fromBufferAttribute(pos, v).applyMatrix4(toBone));
+        break;
+      }
+  if (!pts.length) return undefined;
+  const far = Math.max(...pts.map((q) => q.length()));
+  const end = pts.filter((q) => q.length() >= 0.85 * far);
+  return end.reduce((a, q) => a.add(q), new Vector3()).divideScalar(end.length);
+}
+
 const FADE: [number, number] = [0.9, 0.98];
 const SPARKLE_MS = 1200;
 
-/** The present at a fraction `k` of the flight: shown from the release, sparkling as it lands, faded out by 0.98. */
-export function giftAt(k: number, plan: GiftThrow): GiftPose & { visible: boolean; opacity: number; sparkle: number } {
-  const s = ((k - RELEASE_K) * SLEIGH_MS) / 1000;
+/**
+ * The present at a fraction `k` of the flight, thrown at `launchK` (the first frame at or past RELEASE_K: the plan
+ * starts at the hand of that very frame, so a late frame never makes it jump): sparkling as it lands, faded out by 0.98.
+ */
+export function giftAt(k: number, plan: GiftThrow, launchK = RELEASE_K): GiftPose & { visible: boolean; opacity: number; sparkle: number } {
+  const s = ((k - launchK) * SLEIGH_MS) / 1000;
   const pose = plan.at(Math.max(0, s));
   const opacity = k < FADE[0] ? 1 : Math.max(0, 1 - (k - FADE[0]) / (FADE[1] - FADE[0]));
   const since = (s - plan.duration) * 1000;
