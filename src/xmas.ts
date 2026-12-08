@@ -258,27 +258,24 @@ export function momentFired(prev: string | undefined, next: string | undefined):
 /** How long the sleigh takes to cross (ms). */
 export const SLEIGH_MS = 20000;
 
-export interface SleighPose {
-  x: number;
-  y: number;
-  z: number;
-  /** nose up (radians, positive going up) */
-  pitch: number;
-}
+/** Where in the flight (fraction of SLEIGH_MS) the sleigh passes over the tree: its star flashes, the presents open. */
+export const FINALE_K = 0.45;
 
 /**
- * The sleigh at a fraction `t` (0..1) of its flight: lengthwise over the room (x east, y south, z up, metres), from
- * 1.5 m outside the west end to 1.5 m past the east one, just above the roof on a gentle arc, over the front half
- * (the default camera looks from the south and above: higher or further back, the framing would cut it off).
+ * The presents while the sleigh flies on the 25th: still wrapped until its finale over the tree, opened from then
+ * on (`launchedAt`: when that flight started). `awaiting`: the midnight press is due and no flight has started
+ * yet (see awaitingMoment), so they stay wrapped. Any other day, or without a flight, they are what giftsFor says.
  */
-export function sleighPose(t: number, room: { length: number; depth: number; height: number }): SleighPose {
-  const k = Math.min(1, Math.max(0, t));
-  const run = room.length + 3;
-  const rise = 0.5;
-  return {
-    x: -1.5 + k * run,
-    y: room.depth * 0.72,
-    z: room.height + 0.35 + rise * Math.sin(Math.PI * k),
-    pitch: Math.atan((rise * Math.PI * Math.cos(Math.PI * k)) / run),
-  };
+export function giftsDuringMoment(g: Gifts | null, launchedAt: number | undefined, now: number, awaiting = false): Gifts | null {
+  if (!g?.opened) return g;
+  const shut = { count: 24, opened: false };
+  if (launchedAt === undefined) return awaiting ? shut : g;
+  const t = now - launchedAt;
+  return t >= 0 && t < FINALE_K * SLEIGH_MS ? shut : g;
+}
+
+/** The first two minutes of Christmas Day (HA's time zone): the midnight automation is about to send the sleigh. */
+export function awaitingMoment(date: Date, timeZone?: string): boolean {
+  const p = partsIn(date, timeZone);
+  return p.m === 12 && p.d === 25 && p.hh === 0 && p.mm < 2;
 }

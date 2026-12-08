@@ -28,7 +28,8 @@ import { funParts, type FunParts } from "./fun";
 import { residentGoal, spotFor, type Goal } from "./residents";
 import { canPaint, restoreCalls, RouletteRun, snapshotLights, spinPlan, type LightSnapshot, type RouletteView } from "./roulette";
 import { seasonShown } from "./season";
-import { countdown, dayKey, formatClock, giftsFor, xmasOn, type Countdown, countdownLive, momentFired } from "./xmas";
+import { awaitingMoment, countdown, dayKey, FINALE_K, formatClock, giftsDuringMoment, giftsFor, SLEIGH_MS, xmasOn, type Countdown, countdownLive, momentFired } from "./xmas";
+import { shouldPreload } from "./sleigh-model";
 import { SIMON_COLORS, SimonGame, SimonRunner, simonPads } from "./simon";
 import type { SimCall } from "./simulation";
 import { fadeMsFor } from "./light-fade";
@@ -78,7 +79,7 @@ import { buildDayFile, dayDuration, dayFileName, dayTimeAt, replayFromFile, type
 import { canRecord, DayRecorder, downloadBlob, opaqueColor, overlayText } from "./day-video";
 import { parseTracks, PLAY_TICK_MS, PLAY_TICK_REDUCED_MS, playNext, REPLAY_HOURS, REPLAY_STEP_MS, replayRequests, ReplayStates, snapTime, sunAt, trackRows } from "./replay";
 
-const VERSION = "0.8.1";
+const VERSION = "0.9.0";
 /** every text key (to check a computed key such as `weather.<state>` exists) */
 const TEXT_KEYS = DICTIONARIES.es;
 /** how long «Deshacer» stays up after a scene or a change from a panel (paused while pointed at or focused) */
@@ -1238,6 +1239,7 @@ export class HaSalon3dCard extends LitElement {
     this.cancelRecording();
     this.pauseReplay();
     clearTimeout(this.xmasTimer);
+    clearTimeout(this.finaleTimer);
     this.xmasTimer = undefined;
     this.syncPanelClock();
     this.dropUndo();
@@ -4241,7 +4243,10 @@ export class HaSalon3dCard extends LitElement {
       scene.setSeason(season);
     }
     // Christmas mode: presents under the real tree, one more each day (HA's date; the video's day in video mode)
-    scene.setGifts(this.xmasActive() ? giftsFor(new Date(this.xmasNow()), c?.time_zone) : null);
+    // (on the 25th they stay wrapped until the sleigh's finale over the tree, and while its midnight press is due)
+    const now = this.xmasNow();
+    const awaiting = !!cfg.xmas?.moment && !this.videoDay && awaitingMoment(new Date(now), c?.time_zone);
+    scene.setGifts(this.xmasActive() ? giftsDuringMoment(giftsFor(new Date(now), c?.time_zone), this.momentAt, now, awaiting) : null);
     // the manual pumpkin (Ambiente) takes the same spot; a real Christmas tree (`style: xmas_tree`) replaces the table one
     const tree = season === "xmas" && cfg.devices.some((d) => d.look === "xmas_tree");
     scene.setSeasonHidden((this.offered("ambience") && this._ambience.pumpkin) || tree);
@@ -4261,6 +4266,11 @@ export class HaSalon3dCard extends LitElement {
   private pulseSource?: string;
   /** the `xmas.moment` value last seen (a new one sends the sleigh) */
   private momentSeen?: string;
+  /** the sleigh's model was asked for ahead (once per page) */
+  private sleighPreloaded = false;
+  /** when the last sleigh flight started (xmasNow), and the timer that opens the presents at its finale */
+  private momentAt?: number;
+  private finaleTimer?: ReturnType<typeof setTimeout>;
 
   /**
    * While the Christmas music plays (`xmas.music`), the Christmas lights and the `xmas.halos` pulse: from a WLED
@@ -4292,6 +4302,10 @@ export class HaSalon3dCard extends LitElement {
     const v = this.states[id]?.state;
     if (momentFired(this.momentSeen, v) && this.xmasActive() && !this._replay && !this.videoDay && this.isShown()) {
       this.scene?.flySleigh(!this.profile.decorativeMotion || reducedMotion());
+      // the presents (the 25th) open at the finale over the tree, not at take-off
+      this.momentAt = this.xmasNow();
+      clearTimeout(this.finaleTimer);
+      this.finaleTimer = setTimeout(() => this.syncSeason(), FINALE_K * SLEIGH_MS + 50);
     }
     this.momentSeen = v;
   }
@@ -4339,6 +4353,11 @@ export class HaSalon3dCard extends LitElement {
     this.xmasTimer = undefined;
     if (!this._config?.xmas || !this.isConnected) return;
     const c = this.xmasCountdown();
+    // the last hour: fetch the sleigh's model now, so every open screen starts the flight together
+    if (this._config.xmas.moment && shouldPreload(c) && !this.sleighPreloaded) {
+      this.sleighPreloaded = true;
+      this.scene?.preloadSleigh();
+    }
     const ms = c && (c.kind === "clock" || (c.kind === "days" && c.days <= 1)) ? 1000 : 15_000;
     this.xmasTimer = setTimeout(() => this.xmasTick(), ms);
   }

@@ -1421,7 +1421,19 @@ sirven como interruptor común). Con el modo encendido:
   `halos:` laten igual con su halo. Como mucho 20 redibujos por segundo; en Modo ahorro, con movimiento reducido, al
   repetir el día o al grabar video vuelven al titileo normal.
 - **Trineo de medianoche** (`moment:`): cada vez que esa entidad cambia a un valor nuevo (un `input_button` que se
-  presiona, un `input_datetime`), un trineo genérico low-poly cruza sobre el techo en 20 s con una estela de destellos.
+  presiona, un `input_datetime`), un trineo con renos vuela sobre la casa en 20 s y en tres actos, encuadrado desde la
+  cámara de ese momento (también en la vista desde arriba): aparece como un destello lejano arriba a la izquierda, baja
+  en curva y pasa cerca sobre el techo, y sale subiendo y acelerando hacia arriba a la derecha. Al pasar baña de dorado
+  el piso con una sombra suave, deja una cinta de luz que se afina y polvo de estrellas que cae y se apaga antes del
+  piso (la mitad en tablets de pared). Los renos trotan desfasados, cabecean con sus astas, las riendas se tensan y se
+  aflojan, el saco y el pompón del gorro rebotan, y quien conduce saluda al pasar cerca; un farol dorado al frente y
+  los cascabeles brillan, visibles ya desde lejos. A los 9 s, sobre el árbol (`style: xmas_tree`; sin árbol, sobre el
+  centro de la sala), cae una lluvia de destellos y la estrella da un fogonazo; el 25 los regalos se abren en ese
+  instante y no antes (la ráfaga dorada de violet-fall-card se sincroniza con `burst_delay=9000`). Al final el trineo
+  se encoge en un punto de luz que estalla en una estrella de cuatro puntas. El modelo (`ha-plano-3d-sleigh.glb`,
+  ~200 KB y 4 draw calls, un archivo de la release junto
+  al JS que HACS instala en la misma carpeta) se descarga solo al lanzarse el momento, o antes en la última hora de la
+  cuenta regresiva para que todas las pantallas empiecen juntas; si no carga, vuela un trineo de cajas.
   Todas las pantallas abiertas lo ven a la vez y ninguna llama a Home Assistant: la escena, la música y el aviso
   pertenecen solo a la automatización que presiona el botón (por ejemplo a las 00:00 del 25), y «Lanzar ahora» es el
   mismo botón. Al abrir la página después no aparece; con movimiento reducido o Modo ahorro queda quieto sobre la sala.

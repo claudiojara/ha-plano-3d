@@ -33,5 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/ha-plano-3d-card.js
+          files: |
+            dist/ha-plano-3d-card.js
+            dist/ha-plano-3d-sleigh.glb
           generate_release_notes: true

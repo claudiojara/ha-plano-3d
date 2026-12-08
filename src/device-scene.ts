@@ -627,6 +627,16 @@ export class DeviceLayer {
     rig.apply = () => {};
   }
 
+  /** The first Christmas tree's star (world), where the sleigh's finale rains; undefined without a tree. */
+  treeTop(): Vector3 | undefined {
+    for (const rig of this.rigs.values())
+      if (rig.gifts) {
+        rig.root.updateWorldMatrix(true, false);
+        return rig.root.localToWorld(new Vector3(0, 1.6, 0));
+      }
+    return undefined;
+  }
+
   /** Christmas mode's presents under every tree (null: the tree's usual three). Returns whether anything changed. */
   private giftsNow: Gifts | null = null;
   setGifts(g: Gifts | null): boolean {

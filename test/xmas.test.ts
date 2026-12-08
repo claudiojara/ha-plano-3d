@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/layout";
-import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, resolveXmas, sleighPose, SLEIGH_MS, treeScale, xmasOn } from "../src/xmas";
+import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, resolveXmas, giftsDuringMoment, awaitingMoment, FINALE_K, SLEIGH_MS, treeScale, xmasOn } from "../src/xmas";
 
 const at = (iso: string) => new Date(iso);
 const CL = "America/Santiago";
@@ -194,28 +194,36 @@ describe("momentFired", () => {
   });
 });
 
-describe("sleighPose", () => {
-  const room = { length: 7.8, depth: 3.3, height: 2.4 };
-  it("crosses the room lengthwise above the roof, from outside one end to outside the other", () => {
-    const a = sleighPose(0, room);
-    const b = sleighPose(1, room);
-    expect(a.x).toBeLessThan(0);
-    expect(b.x).toBeGreaterThan(room.length);
-    for (const t of [0, 0.25, 0.5, 0.75, 1]) expect(sleighPose(t, room).z).toBeGreaterThan(room.height + 0.3);
+
+describe("giftsDuringMoment", () => {
+  const open = { count: 24, opened: true };
+  it("keeps the 25th's presents wrapped until the sleigh's finale, then opens them", () => {
+    const at = 1_000_000;
+    expect(giftsDuringMoment(open, at, at)).toEqual({ count: 24, opened: false });
+    expect(giftsDuringMoment(open, at, at + FINALE_K * SLEIGH_MS - 1)).toEqual({ count: 24, opened: false });
+    expect(giftsDuringMoment(open, at, at + FINALE_K * SLEIGH_MS)).toEqual(open);
   });
-  it("rises and comes down (an arc) low over the front half (the camera side), so the framing keeps it in view", () => {
-    expect(sleighPose(0.5, room).z).toBeGreaterThan(sleighPose(0, room).z);
-    expect(sleighPose(0.5, room).z).toBeGreaterThan(sleighPose(1, room).z);
-    expect(sleighPose(0.5, room).z).toBeLessThan(room.height + 1);
-    expect(sleighPose(0.5, room).y).toBeGreaterThan(room.depth / 2);
-    expect(sleighPose(0.5, room).y).toBeLessThan(room.depth);
+  it("changes nothing out of the 25th or without a flight", () => {
+    const shut = { count: 12, opened: false };
+    expect(giftsDuringMoment(shut, 5, 6)).toEqual(shut);
+    expect(giftsDuringMoment(null, 5, 6)).toBeNull();
+    expect(giftsDuringMoment(open, undefined, 6)).toEqual(open);
+    expect(giftsDuringMoment(open, 5, 4)).toEqual(open);
   });
-  it("is clamped outside 0..1 and pitches with the arc (nose up going up)", () => {
-    expect(sleighPose(-1, room)).toEqual(sleighPose(0, room));
-    expect(sleighPose(0.2, room).pitch).toBeGreaterThan(0);
-    expect(sleighPose(0.8, room).pitch).toBeLessThan(0);
+});
+
+describe("awaitingMoment", () => {
+  const tz = "America/Santiago";
+  it("is true only in the first two minutes of Christmas Day (HA's time zone), while the midnight press is due", () => {
+    expect(awaitingMoment(new Date("2026-12-25T03:00:30Z"), tz)).toBe(true); // 00:00:30 in Santiago (UTC-3)
+    expect(awaitingMoment(new Date("2026-12-25T03:01:59Z"), tz)).toBe(true);
+    expect(awaitingMoment(new Date("2026-12-25T03:02:00Z"), tz)).toBe(false);
+    expect(awaitingMoment(new Date("2026-12-25T02:59:59Z"), tz)).toBe(false);
+    expect(awaitingMoment(new Date("2026-12-26T03:00:30Z"), tz)).toBe(false);
   });
-  it("lasts SLEIGH_MS (20 s)", () => {
-    expect(SLEIGH_MS).toBe(20000);
+  it("keeps the presents wrapped while it waits, then the flight decides", () => {
+    const open = { count: 24, opened: true };
+    expect(giftsDuringMoment(open, undefined, 10, true)).toEqual({ count: 24, opened: false });
+    expect(giftsDuringMoment(open, 5, 5 + FINALE_K * SLEIGH_MS, true)).toEqual(open);
   });
 });

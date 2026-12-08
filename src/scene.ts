@@ -3,7 +3,7 @@
  * Renders on demand only (camera moved, state changed, a fade or an animated ambience effect is running)
  * and pauses when hidden.
  */
-import { SleighLayer } from "./sleigh-scene";
+import { preloadSleighModel, SleighLayer } from "./sleigh-scene";
 import { haloScale, PULSE_MS as BEAT_MS, type PulseMode } from "./pulse";
 import {
   AdditiveBlending,
@@ -773,8 +773,15 @@ export class SalonScene {
 
   /** `xmas.moment`: the sleigh crosses over the roof (SLEIGH_MS); `still` (reduced motion, Modo ahorro): it hovers. */
   flySleigh(still: boolean) {
-    this.sleigh ??= new SleighLayer(this.scene, this.w, this.glowTex, { length: this.L, depth: this.D, height: this.H });
-    this.sleigh.fly(this.now(), still);
+    const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    const minSide = typeof screen === "undefined" ? 1000 : Math.min(screen.width, screen.height);
+    this.sleigh ??= new SleighLayer(this.scene, this.glowTex, { length: this.L, depth: this.D, height: this.H }, { coarse, minSide });
+    this.camera.updateMatrixWorld();
+    const right = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+    const p = this.camera.position;
+    const t = this.controls.target;
+    const top = this.devices.treeTop();
+    this.sleigh.fly(this.now(), still, { camera: [p.x, p.y, p.z], target: [t.x, t.y, t.z], right: [right.x, right.y, right.z], fov: this.camera.fov, aspect: this.camera.aspect }, top && [top.x, top.y, top.z]);
     this.requestRender();
     this.schedule();
   }
@@ -782,6 +789,16 @@ export class SalonScene {
   /** The sleigh in flight (debug, read by the harness). */
   get sleighFlying(): boolean {
     return !!this.sleigh?.flying;
+  }
+
+  /** The sleigh's 3D model is the one flying, not the box fallback (debug, read by the harness). */
+  get sleighModel(): boolean {
+    return !!this.sleigh?.usingModel;
+  }
+
+  /** Fetches the sleigh's model ahead (the countdown's last hour), so every screen starts together. */
+  preloadSleigh() {
+    preloadSleighModel();
   }
 
   /** The latest beat energy (0..1) for the "live" pulse. */
