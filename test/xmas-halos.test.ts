@@ -27,6 +27,25 @@ describe("haloDisplay", () => {
   });
 });
 
+describe("haloDisplay with the live color sensor", () => {
+  const LIVE = { rgb: [255, 0, 0] as [number, number, number], level: 0.3 };
+  it("draws the live color and level while the music plays, even over an on state (HA keeps the scene's colors)", () => {
+    expect(haloDisplay(BLUE, { playing: true, halo: true, index: 0, sensor: LIVE })).toEqual({ lit: true, rgb: [255, 0, 0], level: 0.3 });
+    expect(haloDisplay(OFF, { playing: true, halo: true, index: 1, live: [1, 2, 3], sensor: LIVE })).toEqual({ lit: true, rgb: [255, 0, 0], level: 0.3 });
+  });
+  it("draws a dark live sample as off", () => {
+    expect(haloDisplay(BLUE, { playing: true, halo: true, index: 0, sensor: { rgb: [0, 0, 0], level: 0 } }).lit).toBe(false);
+  });
+  it("is ignored when the music is not playing or the light is not a halo", () => {
+    expect(haloDisplay(BLUE, { playing: false, halo: true, index: 0, sensor: LIVE })).toBe(BLUE);
+    expect(haloDisplay(BLUE, { playing: true, halo: false, index: 0, sensor: LIVE })).toBe(BLUE);
+  });
+  it("without a sample keeps the current behaviour", () => {
+    expect(haloDisplay(BLUE, { playing: true, halo: true, index: 0, sensor: null })).toBe(BLUE);
+    expect(haloDisplay(OFF, { playing: true, halo: true, index: 0, sensor: undefined }).rgb).toEqual(XMAS_COLORS[0]);
+  });
+});
+
 describe("frameColor", () => {
   it("is null for a black (or nearly black) frame: the live view of a strip LedFx feeds may send only black", () => {
     expect(frameColor(new Uint8Array(30), 10)).toBeNull();

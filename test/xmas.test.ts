@@ -179,6 +179,16 @@ describe("countdownLive", () => {
   });
 });
 
+describe("resolveXmas: live_color", () => {
+  it("takes a sensor with the live colors of the halo lights", () => {
+    expect(resolveXmas({ halos: ["light.a"], live_color: "sensor.ledfx_color" })).toEqual({ halos: ["light.a"], live_color: "sensor.ledfx_color" });
+  });
+  it("rejects anything but a sensor", () => {
+    expect(() => resolveXmas({ live_color: "light.a" })).toThrow(/xmas.live_color/);
+    expect(() => resolveXmas({ live_color: ["sensor.a"] })).toThrow(/xmas.live_color/);
+  });
+});
+
 describe("momentFired", () => {
   it("fires when the signal entity changes to a new value it had not shown", () => {
     expect(momentFired("2026-12-25T03:00:00+00:00", "2026-12-25T03:00:00.5+00:00")).toBe(true);

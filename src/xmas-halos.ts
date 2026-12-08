@@ -7,6 +7,7 @@
 import type { DisplayColor } from "./color";
 import type { Rgb } from "./types";
 import { frameEnergy } from "./pulse";
+import { liveDisplay, type LiveSample } from "./live-color";
 
 /** Red, green and gold: the stand-in colors, cycled by the light's place in `xmas.halos`. */
 export const XMAS_COLORS: Rgb[] = [
@@ -24,9 +25,15 @@ export const LIVE_MIN = 0.02;
 /** The strip's simulated effect while its live frame is black: WLED's tricolor chase in the Christmas colors. */
 export const XMAS_STRIP_EFFECT = "chase 3";
 
-/** What to draw for a light: its own state, or, while the music plays, an off halo light as on. */
-export function haloDisplay(d: DisplayColor, s: { playing: boolean; halo: boolean; index: number; live?: Rgb | null }): DisplayColor {
-  if (!s.playing || !s.halo || d.lit) return d;
+/**
+ * What to draw for a light: its own state, or, while the music plays, a halo light's live color from the
+ * `xmas.live_color` sensor (`sensor`, over any HA state: HA keeps the last scene's colors), else an off halo light
+ * as on.
+ */
+export function haloDisplay(d: DisplayColor, s: { playing: boolean; halo: boolean; index: number; live?: Rgb | null; sensor?: LiveSample | null }): DisplayColor {
+  if (!s.playing || !s.halo) return d;
+  if (s.sensor) return liveDisplay(s.sensor);
+  if (d.lit) return d;
   return { lit: true, level: STAND_IN_LEVEL, rgb: s.live ?? XMAS_COLORS[s.index % XMAS_COLORS.length] };
 }
 

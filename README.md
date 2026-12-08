@@ -1424,6 +1424,14 @@ sirven como interruptor común). Con el modo encendido:
   en vivo de la tira si trae luz, o en rojo, verde y dorado; una tira WLED en `halos:` muestra su cuadro en vivo y, si
   llega en negro, una persecución navideña simulada. Como mucho 20 redibujos por segundo; en Modo ahorro, con movimiento reducido, al
   repetir el día o al grabar video vuelven al titileo normal.
+- **Color en vivo** (`live_color:`): un sensor con el color real de las luces de `halos:` mientras suena la música,
+  para cuando otro programa las maneja por fuera de Home Assistant y este conserva los colores de la última escena. El
+  sensor está en `on` mientras suena (en `off` al detenerse) y trae el atributo `lights`, con el color a brillo
+  completo y el nivel (0–1) de cada luz: `{"light.lampara_tv": {"rgb": [255, 0, 0], "level": 0.6}}`. Mientras suena
+  la música, esas luces se dibujan con ese color y nivel en lugar de su estado en Home Assistant (una tira WLED, de un
+  solo color), con un fundido suave entre actualizaciones (pensado para 4–5 por segundo) y sin el latido encima. Sin
+  el sensor, apagado o sin una luz, todo sigue como antes. En Modo ahorro y con movimiento reducido, sin fundidos y
+  como mucho una actualización cada 2 s. Conviene excluir el sensor del `recorder`.
 - **Trineo de medianoche** (`moment:`): cada vez que esa entidad cambia a un valor nuevo (un `input_button` que se
   presiona, un `input_datetime`), un trineo con renos vuela sobre la casa en 20 s y en tres actos, encuadrado desde la
   cámara de ese momento (también en la vista desde arriba): aparece como un destello lejano arriba a la izquierda, baja
@@ -1459,6 +1467,7 @@ xmas:
   music: media_player.living              # opcional; con él en playing, las luces de Navidad laten con la música
   halos: [light.lampara_tv, light.lampara_comedor]  # opcional; luces cuyo halo late con ellas (encendidas mientras suena)
   moment: input_button.trineo              # opcional; cada pulsación hace cruzar el trineo sobre el techo
+  live_color: sensor.colores_en_vivo        # opcional; color real de las luces de halos mientras suena la música
 ```
 
 **Simon de luces** (Escenas › 3D › Juegos, solo con **Simulación** activa y al menos dos luces). Hasta cuatro

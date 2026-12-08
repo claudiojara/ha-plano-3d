@@ -18,19 +18,22 @@ export interface XmasConfig {
   halos?: string[];
   /** the shared midnight signal (an input_button or input_datetime): each new value sends the sleigh over the roof */
   moment?: string;
+  /** sensor with the halo lights' real colors while the music plays (live-color.ts); drawn instead of their HA state */
+  live_color?: string;
 }
 
 const ENTITY = /^(input_boolean|switch|binary_sensor)\.[a-z0-9_]+$/;
 const PLAYER = /^media_player\.[a-z0-9_]+$/;
 const LIGHT = /^light\.[a-z0-9_]+$/;
 const MOMENT = /^(input_button|input_datetime|button)\.[a-z0-9_]+$/;
-const XMAS_KEYS = ["entity", "music", "halos", "moment"];
+const SENSOR = /^sensor\.[a-z0-9_]+$/;
+const XMAS_KEYS = ["entity", "music", "halos", "moment", "live_color"];
 
 /** `xmas:` from the YAML: omitted / false = off, true = by date, { entity?, music? }. Throws on invalid input. */
 export function resolveXmas(v: unknown): XmasConfig | null {
   if (v === undefined || v === null || v === false) return null;
   if (v === true) return {};
-  if (typeof v !== "object" || Array.isArray(v)) throw new Error("`xmas` must be true, false or { entity, music, halos, moment }");
+  if (typeof v !== "object" || Array.isArray(v)) throw new Error("`xmas` must be true, false or { entity, music, halos, moment, live_color }");
   const o = v as Record<string, unknown>;
   const bad = Object.keys(o).filter((k) => !XMAS_KEYS.includes(k));
   if (bad.length) throw new Error(`\`xmas\` only takes ${XMAS_KEYS.join(", ")} (not ${bad.join(", ")})`);
@@ -50,6 +53,10 @@ export function resolveXmas(v: unknown): XmasConfig | null {
   if (o.moment !== undefined) {
     if (typeof o.moment !== "string" || !MOMENT.test(o.moment)) throw new Error("`xmas.moment` must be an input_button, input_datetime or button");
     out.moment = o.moment;
+  }
+  if (o.live_color !== undefined) {
+    if (typeof o.live_color !== "string" || !SENSOR.test(o.live_color)) throw new Error("`xmas.live_color` must be a sensor");
+    out.live_color = o.live_color;
   }
   return out;
 }
