@@ -176,7 +176,12 @@ if (xmasWindow) {
 // ?navidad=on|off: Christmas mode (`xmas:` switched by an input_boolean): presents under the tree, snow and frost on
 // the windows, the countdown chip (with ?tree=on for the tree; ?now= for another day)
 const navidad = params.get("navidad");
-if (navidad) (initial as Record<string, any>).xmas = { entity: "input_boolean.christmas_mode", music: "media_player.living_speaker" };
+// ?music=playing: the Christmas music plays (the lights pulse; the generic room has no WLED live view: quicker twinkle)
+// ?sleigh=<ms>: the midnight signal (input_button.sleigh) is pressed <ms> after load: the sleigh crosses the roof
+if (navidad) {
+  const halos = ((initial as Record<string, any>).lights ?? []).slice(0, 2).map((l: { entity: string }) => l.entity);
+  (initial as Record<string, any>).xmas = { entity: "input_boolean.christmas_mode", music: "media_player.living_speaker", moment: "input_button.sleigh", ...(halos.length ? { halos } : {}) };
+}
 // ?realtv=0: no real TV (the room's TV still has its 3D screen)
 if (params.get("realtv") === "0") delete (initial as { tv?: unknown }).tv;
 card.setConfig(initial);
@@ -199,7 +204,13 @@ const mock = createMockHass(
   },
 );
 if (tree) mock.external("switch.luces_navidad", tree === "on" ? "on" : "off", { friendly_name: "Luces de Navidad" });
-if (navidad) mock.external("input_boolean.christmas_mode", navidad === "on" ? "on" : "off", { friendly_name: "Navidad" });
+if (navidad) {
+  mock.external("input_boolean.christmas_mode", navidad === "on" ? "on" : "off", { friendly_name: "Navidad" });
+  mock.external("media_player.living_speaker", params.get("music") === "playing" ? "playing" : "idle", { friendly_name: "Living speaker" });
+  mock.external("input_button.sleigh", "2026-12-01T00:00:00+00:00", { friendly_name: "Sleigh" });
+  const sleigh = params.get("sleigh");
+  if (sleigh !== null) setTimeout(() => mock.external("input_button.sleigh", new Date(Date.now()).toISOString(), { friendly_name: "Sleigh" }), Number(sleigh) || 0);
+}
 if (xmasWindow) mock.external("switch.luces_navidad_ventana", xmasWindow === "on" ? "on" : "off", { friendly_name: "Luces de Navidad ventana" });
 // ?theme=light: a light Home Assistant theme (its card background and text colors, as HA sets them on :root)
 if (params.get("theme") === "light") document.documentElement.classList.add("light");

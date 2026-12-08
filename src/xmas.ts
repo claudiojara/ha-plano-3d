@@ -12,21 +12,28 @@ import { seasonFor } from "./season";
 export interface XmasConfig {
   /** on/off entity that switches the mode (input_boolean, switch, binary_sensor); omitted: by date */
   entity?: string;
-  /** media player of the Christmas music */
+  /** media player of the Christmas music: while it plays, the Christmas lights pulse */
   music?: string;
+  /** lights whose halo pulses with the Christmas lights while the music plays */
+  halos?: string[];
+  /** the shared midnight signal (an input_button or input_datetime): each new value sends the sleigh over the roof */
+  moment?: string;
 }
 
 const ENTITY = /^(input_boolean|switch|binary_sensor)\.[a-z0-9_]+$/;
 const PLAYER = /^media_player\.[a-z0-9_]+$/;
+const LIGHT = /^light\.[a-z0-9_]+$/;
+const MOMENT = /^(input_button|input_datetime|button)\.[a-z0-9_]+$/;
+const XMAS_KEYS = ["entity", "music", "halos", "moment"];
 
 /** `xmas:` from the YAML: omitted / false = off, true = by date, { entity?, music? }. Throws on invalid input. */
 export function resolveXmas(v: unknown): XmasConfig | null {
   if (v === undefined || v === null || v === false) return null;
   if (v === true) return {};
-  if (typeof v !== "object" || Array.isArray(v)) throw new Error("`xmas` must be true, false or { entity, music }");
+  if (typeof v !== "object" || Array.isArray(v)) throw new Error("`xmas` must be true, false or { entity, music, halos, moment }");
   const o = v as Record<string, unknown>;
-  const bad = Object.keys(o).filter((k) => k !== "entity" && k !== "music");
-  if (bad.length) throw new Error(`\`xmas\` only takes entity and music (not ${bad.join(", ")})`);
+  const bad = Object.keys(o).filter((k) => !XMAS_KEYS.includes(k));
+  if (bad.length) throw new Error(`\`xmas\` only takes ${XMAS_KEYS.join(", ")} (not ${bad.join(", ")})`);
   const out: XmasConfig = {};
   if (o.entity !== undefined) {
     if (typeof o.entity !== "string" || !ENTITY.test(o.entity)) throw new Error("`xmas.entity` must be an input_boolean, switch or binary_sensor");
@@ -35,6 +42,14 @@ export function resolveXmas(v: unknown): XmasConfig | null {
   if (o.music !== undefined) {
     if (typeof o.music !== "string" || !PLAYER.test(o.music)) throw new Error("`xmas.music` must be a media_player");
     out.music = o.music;
+  }
+  if (o.halos !== undefined) {
+    if (!Array.isArray(o.halos) || !o.halos.length || !o.halos.every((h) => typeof h === "string" && LIGHT.test(h))) throw new Error("`xmas.halos` must be a list of lights (light.*)");
+    out.halos = [...(o.halos as string[])];
+  }
+  if (o.moment !== undefined) {
+    if (typeof o.moment !== "string" || !MOMENT.test(o.moment)) throw new Error("`xmas.moment` must be an input_button, input_datetime or button");
+    out.moment = o.moment;
   }
   return out;
 }
@@ -204,4 +219,49 @@ export function giftBoxes(g: GiftSpot, opened: boolean): GiftBox[] {
     { kind: "tissue", size: [w * 0.6, 0.04, d * 0.6], pos: [x, y + h + 0.012, z], rot: rot + 0.3 },
     { kind: "lid", size: lidSize, pos: [x + Math.cos(rot) * dist, 0.01, z - Math.sin(rot) * dist], rot: rot + 0.5 },
   ];
+}
+
+/** The chip's aria-live: polite, but off while it counts seconds (a screen reader would read it every second). */
+export function countdownLive(c: Countdown | null): "polite" | "off" {
+  return c?.kind === "clock" ? "off" : "polite";
+}
+
+const NO_VALUE = ["unavailable", "unknown", ""];
+
+/**
+ * The midnight signal fired: its entity changed from a value seen before to a new real one (a press of the
+ * input_button, a new input_datetime). Never on first sight (a page opened later) nor back from unavailable, so
+ * every open screen draws the sleigh once, together, and none of them acts on Home Assistant.
+ */
+export function momentFired(prev: string | undefined, next: string | undefined): boolean {
+  if (prev === undefined || next === undefined || prev === next) return false;
+  return !NO_VALUE.includes(prev) && !NO_VALUE.includes(next);
+}
+
+/** How long the sleigh takes to cross (ms). */
+export const SLEIGH_MS = 20000;
+
+export interface SleighPose {
+  x: number;
+  y: number;
+  z: number;
+  /** nose up (radians, positive going up) */
+  pitch: number;
+}
+
+/**
+ * The sleigh at a fraction `t` (0..1) of its flight: lengthwise over the room (x east, y south, z up, metres), from
+ * 1.5 m outside the west end to 1.5 m past the east one, just above the roof on a gentle arc, over the front half
+ * (the default camera looks from the south and above: higher or further back, the framing would cut it off).
+ */
+export function sleighPose(t: number, room: { length: number; depth: number; height: number }): SleighPose {
+  const k = Math.min(1, Math.max(0, t));
+  const run = room.length + 3;
+  const rise = 0.5;
+  return {
+    x: -1.5 + k * run,
+    y: room.depth * 0.72,
+    z: room.height + 0.35 + rise * Math.sin(Math.PI * k),
+    pitch: Math.atan((rise * Math.PI * Math.cos(Math.PI * k)) / run),
+  };
 }

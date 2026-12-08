@@ -11,7 +11,7 @@
  *           service: script.turn_on
  *           target: { entity_id: script.musica_navidena }
  *           stop_with: script.musica_navidena_detener
- *           active: media_player.sala_luces   # lit while this entity is on or playing
+ *           active: media_player.living   # lit while this entity is on or playing
  *           stop_name: Detener música          # its text while lit (a tap stops it)
  *
  *         - name: Siguiente canción          # only here: skip to the next track

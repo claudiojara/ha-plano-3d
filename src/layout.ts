@@ -174,6 +174,14 @@ export function resolveConfig(config: CardConfig): ResolvedConfig {
   }
   const live = resolveLive(config.live);
   const res: ResolvedConfig = { lights, height, presence, ambience: resolveAmbience(config.ambience), powerSaving: ps ?? false, dayNight: resolveDayNight(config.day_night), tv: room.tv ? tv : null, readings, room, actions: resolveActions(config.actions), tvLights: [...(tvl ?? [])], camera: resolveCamera(config.camera), liveScenes: resolveLiveScenes(config.live_scenes, liveEvents(live).map((e) => e.id), config.live === undefined), live, menu: resolveMenu(config.menu), quickActions: resolveQuickActions(config.quick_actions), tapAction: resolveTapAction(config.tap_action) ?? "panel", weather: resolveWeather(config.weather), sun: resolveSun(config.sun), devices: resolveDevices(config, room), fun: resolveFun(config.fun), residents: resolveResidents(config.residents, live), roulette: resolveRoulette(config.roulette), seasonal: resolveSeasonal(config.seasonal), xmas: resolveXmas(config.xmas), style: resolveStyle(config.style), timerScript: resolveTimerScript(config.timer_script), panelPosition: resolvePanelPosition(config.panel_position), viewMode: resolveViewMode(config.view_mode), alerts: resolveAlerts(config.alerts), rainSensor: resolveRainSensor(config.rain_sensor) };
+  // `view:` on an action names one of the room's views
+  const viewIds = new Set(room.views.map((v) => v.id));
+  const checkView = (list: { view?: string }[], where: string) =>
+    list.forEach((a, i) => {
+      if (a.view !== undefined && !viewIds.has(a.view)) throw new Error(`${where}[${i}].view "${a.view}" is not one of the room's views (${[...viewIds].join(", ") || "none"})`);
+    });
+  checkView(res.actions as { view?: string }[], "actions");
+  checkView(res.quickActions?.items ?? [], "quick_actions.items");
   if (resolveExperimentalStyle(config.experimental_style)) res.experimentalStyle = "pixel";
   if (g !== undefined) res.brightnessGamma = g;
   if (config.title) res.title = config.title;

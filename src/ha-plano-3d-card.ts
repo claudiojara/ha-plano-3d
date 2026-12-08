@@ -2,6 +2,7 @@
  * custom:ha-plano-3d-card — 3D living + dining room with live lights.
  * Uses only the `hass` object Lovelace passes in (hass.states / hass.callService); no tokens.
  */
+import { frameEnergy, PulseMeter, pulseMode } from "./pulse";
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { live } from "lit/directives/live.js";
 import { controlsFor } from "./capabilities";
@@ -27,7 +28,7 @@ import { funParts, type FunParts } from "./fun";
 import { residentGoal, spotFor, type Goal } from "./residents";
 import { canPaint, restoreCalls, RouletteRun, snapshotLights, spinPlan, type LightSnapshot, type RouletteView } from "./roulette";
 import { seasonShown } from "./season";
-import { countdown, dayKey, formatClock, giftsFor, xmasOn, type Countdown } from "./xmas";
+import { countdown, dayKey, formatClock, giftsFor, xmasOn, type Countdown, countdownLive, momentFired } from "./xmas";
 import { SIMON_COLORS, SimonGame, SimonRunner, simonPads } from "./simon";
 import type { SimCall } from "./simulation";
 import { fadeMsFor } from "./light-fade";
@@ -77,7 +78,7 @@ import { buildDayFile, dayDuration, dayFileName, dayTimeAt, replayFromFile, type
 import { canRecord, DayRecorder, downloadBlob, opaqueColor, overlayText } from "./day-video";
 import { parseTracks, PLAY_TICK_MS, PLAY_TICK_REDUCED_MS, playNext, REPLAY_HOURS, REPLAY_STEP_MS, replayRequests, ReplayStates, snapTime, sunAt, trackRows } from "./replay";
 
-const VERSION = "0.7.0";
+const VERSION = "0.8.0";
 /** every text key (to check a computed key such as `weather.<state>` exists) */
 const TEXT_KEYS = DICTIONARIES.es;
 /** how long «Deshacer» stays up after a scene or a change from a panel (paused while pointed at or focused) */
@@ -563,6 +564,8 @@ export class HaSalon3dCard extends LitElement {
     this.actionSig = sig;
     this.applyDayNight();
     if (this.syncScene() || actionsChanged) this._tick++;
+    this.syncPulse();
+    this.checkMoment();
     if (this.syncRealTv()) this._tick++;
     // readings strip: re-render only when a shown value changes
     const rsig = this._config ? this._config.readings.map((r) => readingView(r, this.states, this.fmt).text).join("|") : "";
@@ -1902,6 +1905,7 @@ export class HaSalon3dCard extends LitElement {
           a.dirty = true;
           if (!isLive) a.frame = undefined;
           this.kickFx();
+          this.syncPulse();
           if (this._selected === entity) this._tick++;
         };
         a.live = live;
@@ -1946,6 +1950,8 @@ export class HaSalon3dCard extends LitElement {
           resample(a.frame.rgb, a.frame.count, a.segs, a.buf);
           for (let i = 0; i < a.buf.length; i++) a.buf[i] *= a.perceived;
           this.scene.setPixels(entity, a.buf);
+          // Christmas pulse: the beat from this live frame (pulse.ts), from one strip only
+          if (entity === this.pulseSource) this.scene.setPulseEnergy(this.pulseMeter.push(frameEnergy(a.frame.rgb, a.frame.count), now));
         }
       } else if (simulate) {
         const t = still ? Math.floor(now / 2000) * 0.5 : now / 1000;
@@ -3096,6 +3102,7 @@ export class HaSalon3dCard extends LitElement {
     this.scene?.setAmbience("window_frost", w.frost, still);
     this.syncSeason();
     this.syncXmasTimer();
+    this.syncPulse();
   }
 
   /** The real weather's window effect (rain, snow, fog), when `weather:` is set. */
@@ -4123,6 +4130,11 @@ export class HaSalon3dCard extends LitElement {
         });
       this._flash = a.name;
       setTimeout(() => this._flash === a.name && (this._flash = undefined), 2500);
+      const view = a.view ? this._config?.room.views.find((v) => v.id === a.view) : undefined;
+      if (view) {
+        this._menu = undefined;
+        this.goView(view);
+      }
       return;
     }
     if (a.effect === "zones") {
@@ -4242,6 +4254,48 @@ export class HaSalon3dCard extends LitElement {
   private xmasTimer?: ReturnType<typeof setTimeout>;
 
   /** The time Christmas mode reads: now, or the video's day while recording one. */
+  // ---------- Christmas pulse and midnight moment (Phase 2) ----------
+
+  private pulseMeter = new PulseMeter();
+  /** the WLED strip whose live frames give the beat (the first one live and on) */
+  private pulseSource?: string;
+  /** the `xmas.moment` value last seen (a new one sends the sleigh) */
+  private momentSeen?: string;
+
+  /**
+   * While the Christmas music plays (`xmas.music`), the Christmas lights and the `xmas.halos` pulse: from a WLED
+   * live frame when one is in, else a quicker twinkle; the normal twinkle in Modo ahorro, with reduced motion,
+   * while replaying a day or recording a video.
+   */
+  private syncPulse() {
+    const x = this._config?.xmas;
+    if (!this.scene || !x) return;
+    const live = [...this.addr].find(([, a]) => a.isLive && a.on)?.[0];
+    if (live !== this.pulseSource) this.pulseMeter = new PulseMeter();
+    this.pulseSource = live;
+    const mode = pulseMode({
+      on: this.xmasActive() && !this._replay && !this.videoDay,
+      playing: !!x.music && this.states[x.music]?.state === "playing",
+      motion: this.profile.decorativeMotion && !reducedMotion(),
+      live: !!live,
+    });
+    this.scene.setXmasPulse(mode, x.halos ?? []);
+  }
+
+  /**
+   * `xmas.moment` changed to a new value (Home Assistant's midnight automation, or «Lanzar ahora»): the sleigh
+   * crosses over the roof. Only drawn here; the scene, music and notification belong to that automation alone.
+   */
+  private checkMoment() {
+    const id = this._config?.xmas?.moment;
+    if (!id) return;
+    const v = this.states[id]?.state;
+    if (momentFired(this.momentSeen, v) && this.xmasActive() && !this._replay && !this.videoDay && this.isShown()) {
+      this.scene?.flySleigh(!this.profile.decorativeMotion || reducedMotion());
+    }
+    this.momentSeen = v;
+  }
+
   private xmasNow(): number {
     return this.videoDay ? this.videoDay.end : Date.now();
   }
@@ -4273,7 +4327,7 @@ export class HaSalon3dCard extends LitElement {
   private renderXmasChip() {
     const c = this.xmasCountdown();
     if (!c || (this._compact && this._selected)) return nothing;
-    return html`<p class="xmaschip ${c.kind}" role="status"><ha-icon class="xicon" icon=${c.kind === "christmas" ? "mdi:gift-open-outline" : "mdi:pine-tree"} aria-hidden="true"></ha-icon><span class="xtext" .textContent=${this.xmasText(c)}></span></p>`;
+    return html`<p class="xmaschip ${c.kind}" role="status" aria-live=${countdownLive(c)}><ha-icon class="xicon" icon=${c.kind === "christmas" ? "mdi:gift-open-outline" : "mdi:pine-tree"} aria-hidden="true"></ha-icon><span class="xtext" .textContent=${this.xmasText(c)}></span></p>`;
   }
 
   /**

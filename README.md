@@ -247,7 +247,7 @@ residents:                 # opcional; mascotas que viven en la sala (true: las 
   - { name: Nube, model: puppy, color: "#d8c0a0" }
 roulette: { colors: [red, blue, green, yellow], view: table }  # opcional; ruleta propia (ver «Lo lúdico»)
 seasonal: true             # opcional; decoración de temporada por fecha; false la apaga; xmas… la fuerza
-xmas: { entity: input_boolean.modo_navidad }  # opcional; modo Navidad (regalos, nieve y escarcha, cuenta regresiva)
+xmas: { entity: input_boolean.modo_navidad }  # opcional; modo Navidad (regalos, nieve, cuenta regresiva, pulso, trineo)
 style: normal              # opcional; normal (por defecto), blueprint o blueprint_night (ver «Plano técnico»)
 view_mode: 3d              # opcional; 3d (por defecto) o top, la sala vista desde arriba (ver «Vista desde arriba»)
 timer_script: script.plano_3d_temporizador  # opcional; «Apagar en 15 / 30 / 60 min» en los paneles (ver «Paneles»)
@@ -1113,6 +1113,7 @@ actions:                               # sin actions no hay acciones
       entity_id: script.fiesta
     stop_with: script.fiesta_detener   # opcional; el script que la detiene limpio (si no, script.turn_off)
     fade: 8                            # opcional; segundos de fundido en 3D mientras corre (0 a 60)
+    view: sofa                         # opcional; luego la cámara vuela a esa vista (id de room.views; también en quick_actions)
   - name: Encuadrar
     effect: focus                      # focus | zones
 ```
@@ -1172,7 +1173,7 @@ quick_actions:
       service: script.turn_on
       target: { entity_id: script.musica_navidena }
       stop_with: script.musica_navidena_detener
-      active: media_player.sala_luces
+      active: media_player.living
       stop_name: Detener música
     - name: Clásica
       icon: mdi:pine-tree
@@ -1182,7 +1183,12 @@ quick_actions:
     - name: Siguiente canción
       icon: mdi:skip-next
       service: media_player.media_next_track
-      target: { entity_id: [media_player.sala_luces, media_player.parlante_sala] }
+      target: { entity_id: [media_player.living, media_player.kitchen] }
+    - name: Noche Buena
+      icon: mdi:star-shooting-outline
+      service: script.turn_on
+      target: { entity_id: script.noche_buena }
+      view: arbol               # opcional; después la cámara vuela a esa vista de la sala (su id en room.views)
 ```
 
 También vale una lista sin título (`quick_actions: [ ... ]`). Sin `quick_actions` no aparece nada. Se configura
@@ -1404,6 +1410,20 @@ sirven como interruptor común). Con el modo encendido:
   el texto del chip (la escena 3D no se redibuja); a la medianoche de Home Assistant se actualizan los regalos. No se
   muestra al repetir el día ni al grabar un video.
 - Si la configuración tiene un `xmas_tree`, el arbolito de mesa de `seasonal:` se oculta en Navidad (no hay dos árboles).
+- **Luces al ritmo de la música** (`music:`): mientras ese reproductor está en `playing`, el árbol, las guirnaldas de
+  los aleros y las luces de la ventana (`xmas_tree`, `xmas_lights`, `xmas_window`) dejan el titileo lento y laten con
+  la energía del cuadro en vivo de una tira WLED de la sala (la que la tarjeta ya dibuja en vivo), normalizada a su
+  rango reciente y suavizada (sube rápido, baja más lento) para que no quede plana ni parpadee. Sin vista en vivo
+  (https sin `wled_secure_host`, otra pantalla con la conexión, tira apagada) titilan más rápido. Las luces de
+  `halos:` laten igual con su halo. Como mucho 20 redibujos por segundo; en Modo ahorro, con movimiento reducido, al
+  repetir el día o al grabar video vuelven al titileo normal.
+- **Trineo de medianoche** (`moment:`): cada vez que esa entidad cambia a un valor nuevo (un `input_button` que se
+  presiona, un `input_datetime`), un trineo genérico low-poly cruza sobre el techo en 20 s con una estela de destellos.
+  Todas las pantallas abiertas lo ven a la vez y ninguna llama a Home Assistant: la escena, la música y el aviso
+  pertenecen solo a la automatización que presiona el botón (por ejemplo a las 00:00 del 25), y «Lanzar ahora» es el
+  mismo botón. Al abrir la página después no aparece; con movimiento reducido o Modo ahorro queda quieto sobre la sala.
+- El chip de cuenta regresiva se anuncia con `aria-live="polite"`, salvo en la última hora (`off`), para que un lector
+  de pantalla no lea cada segundo.
 
 Todas las fechas se leen en la zona horaria de Home Assistant.
 
@@ -1411,7 +1431,9 @@ Todas las fechas se leen en la zona horaria de Home Assistant.
 xmas: true                                # por fecha: del 1 al 30 de diciembre (la ventana de seasonal: xmas)
 xmas:
   entity: input_boolean.modo_navidad           # input_boolean, switch o binary_sensor: el modo sigue su "on"
-  music: media_player.living              # opcional; el reproductor de la música navideña
+  music: media_player.living              # opcional; con él en playing, las luces de Navidad laten con la música
+  halos: [light.lampara_tv, light.lampara_comedor]  # opcional; luces cuyo halo late con ellas
+  moment: input_button.trineo              # opcional; cada pulsación hace cruzar el trineo sobre el techo
 ```
 
 **Simon de luces** (Escenas › 3D › Juegos, solo con **Simulación** activa y al menos dos luces). Hasta cuatro

@@ -38,10 +38,11 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { CLIMATE_COLORS, domainOf, icicleBulbs, STAR_COLORS, STRING_COLORS, stringBulbs, WARM_WHITE, twinkle, TWINKLE_MS, easeInOut, FAN_SPIN_MS, FAN_STOP_MS, fanSpeed, furnitureTop, leafTravel, MOVE_MS, openingOf, slideLeaves, type DeviceConfig, type DeviceVisual } from "./devices";
+import { CLIMATE_COLORS, domainOf, icicleBulbs, STAR_COLORS, STRING_COLORS, stringBulbs, WARM_WHITE, easeInOut, FAN_SPIN_MS, FAN_STOP_MS, fanSpeed, furnitureTop, leafTravel, MOVE_MS, openingOf, slideLeaves, type DeviceConfig, type DeviceVisual } from "./devices";
 import type { Opening, RoomSpec, WallName } from "./room";
 import type { RoomPosition } from "./types";
 import { bounceScale, BOUNCE_MS } from "./feedback";
+import { bulbLevel, FAST_SPEED, stepMs, type PulseMode } from "./pulse";
 import { GIFT_COLORS, giftBoxes, giftLayout, RIBBON_COLORS, type GiftBox, type Gifts, type GiftSpot } from "./xmas";
 
 /** how far a device on a cut-away wall fades (the wall itself goes to 0.07) */
@@ -713,7 +714,7 @@ export class DeviceLayer {
     let h = 0;
     for (const l of tree.lamps) {
       l.colors.forEach((base, i) => {
-        const b = !on ? 0.09 : twinkling ? twinkle(t, l.phase[i]) : 0.9;
+        const b = !on ? 0.09 : twinkling ? bulbLevel(this.pulse, t, l.phase[i], this.pulseEnergy) : 0.9;
         l.mesh.setColorAt(i, c.copy(base).multiplyScalar(b));
         halo.setXYZ(h++, c.r * 0.8, c.g * 0.8, c.b * 0.8);
       });
@@ -721,7 +722,28 @@ export class DeviceLayer {
     }
     halo.needsUpdate = true;
     tree.halos.visible = on;
-    tree.extra?.(on, t, twinkling);
+    tree.extra?.(on, this.pulse === "fast" ? t * FAST_SPEED : t, twinkling);
+  }
+
+  /** Christmas lights on the music (see pulse.ts): the mode and the latest beat energy (0..1). */
+  private pulse: PulseMode = "off";
+  private pulseEnergy = 0.5;
+
+  /** Sets the pulse mode; returns true when the lights have to be redrawn now. */
+  setPulse(mode: PulseMode): boolean {
+    if (mode === this.pulse) return false;
+    this.pulse = mode;
+    for (const r of this.rigs.values()) if (r.tree) r.tree.step = -1;
+    return true;
+  }
+
+  /** The beat's energy for the "live" pulse (read on the next pulse step). */
+  setPulseEnergy(e: number) {
+    this.pulseEnergy = e;
+  }
+
+  get pulsing(): PulseMode {
+    return this.pulse;
   }
 
   /**
@@ -946,10 +968,10 @@ export class DeviceLayer {
       if (this.twinkles(r)) trees = true;
     }
     if (!running && !trees) return { draw: false, keep: false };
-    // twinkling trees alone: a redraw only when their step changes (~8 a second), not at 30 fps
+    // twinkling trees alone: a redraw only when their step changes (~8 a second; 20 while pulsing), not at 30 fps
     let treeDrawn = false;
     if (trees) {
-      const step = Math.floor(now / TWINKLE_MS);
+      const step = Math.floor(now / stepMs(this.pulse));
       for (const r of this.rigs.values())
         if (this.twinkles(r) && r.tree!.step !== step) {
           r.tree!.step = step;

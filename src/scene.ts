@@ -3,6 +3,8 @@
  * Renders on demand only (camera moved, state changed, a fade or an animated ambience effect is running)
  * and pauses when hidden.
  */
+import { SleighLayer } from "./sleigh-scene";
+import { haloScale, PULSE_MS as BEAT_MS, type PulseMode } from "./pulse";
 import {
   AdditiveBlending,
   BackSide,
@@ -368,6 +370,8 @@ interface LightRig {
   leds?: InstancedMesh;
   ledCount: number;
   lit: boolean;
+  /** `xmas.halos` while the music plays: the halo's opacity is multiplied by this (1 = untouched) */
+  pulseK?: number;
   /** light intensity at 100 % */
   max: number;
   perceived: number;
@@ -736,6 +740,75 @@ export class SalonScene {
     this.requestRender();
   }
 
+  // ---------- Christmas pulse (xmas.music playing, see pulse.ts) ----------
+
+  private pulseHalos: string[] = [];
+  private pulseEnergy = 0.5;
+  private pulseStep = -1;
+
+  /**
+   * The Christmas lights (tree, eaves, window) and the `halos` lights pulse with the music: "live" from the beat
+   * energy (setPulseEnergy), "fast" a quicker twinkle, "off" back to the normal one. At most 20 redraws a second.
+   */
+  setXmasPulse(mode: PulseMode, halos: string[] = []) {
+    const before = this.devices.pulsing;
+    const changed = this.devices.setPulse(mode);
+    const same = halos.length === this.pulseHalos.length && halos.every((h, i) => h === this.pulseHalos[i]);
+    if (!changed && same) return;
+    // halos no longer pulsing: back to their own glow
+    for (const id of this.pulseHalos) {
+      const rig = this.rigs.get(id);
+      if (rig && (mode === "off" || !halos.includes(id))) {
+        rig.pulseK = undefined;
+        if (rig.shown) this.applyColor(rig, rig.shown);
+      }
+    }
+    this.pulseHalos = mode === "off" ? [] : [...halos];
+    this.pulseStep = -1;
+    if (changed || before !== mode) this.requestRender();
+    this.schedule();
+  }
+
+  private sleigh?: SleighLayer;
+
+  /** `xmas.moment`: the sleigh crosses over the roof (SLEIGH_MS); `still` (reduced motion, Modo ahorro): it hovers. */
+  flySleigh(still: boolean) {
+    this.sleigh ??= new SleighLayer(this.scene, this.w, this.glowTex, { length: this.L, depth: this.D, height: this.H });
+    this.sleigh.fly(this.now(), still);
+    this.requestRender();
+    this.schedule();
+  }
+
+  /** The sleigh in flight (debug, read by the harness). */
+  get sleighFlying(): boolean {
+    return !!this.sleigh?.flying;
+  }
+
+  /** The latest beat energy (0..1) for the "live" pulse. */
+  setPulseEnergy(e: number) {
+    this.pulseEnergy = e;
+    this.devices.setPulseEnergy(e);
+  }
+
+  /** Re-tints the pulsing halos once per BEAT_MS step; true when something changed. */
+  private updatePulseHalos(now: number): boolean {
+    const mode = this.devices.pulsing;
+    if (mode === "off" || !this.pulseHalos.length) return false;
+    const step = Math.floor(now / BEAT_MS);
+    if (step === this.pulseStep) return false;
+    this.pulseStep = step;
+    const k = haloScale(mode, now / 1000, this.pulseEnergy);
+    let drew = false;
+    for (const id of this.pulseHalos) {
+      const rig = this.rigs.get(id);
+      if (!rig?.shown || !rig.lit) continue;
+      rig.pulseK = k;
+      this.applyColor(rig, rig.shown);
+      drew = true;
+    }
+    return drew;
+  }
+
   /** some light changed: effects that reflect lights (rain on glass) are updated on the next frame */
   private lightsDirty = true;
 
@@ -887,12 +960,12 @@ export class SalonScene {
     // halo in two layers: a small hot core and a wide low-opacity falloff
     const glowMat = rig.glow.material as SpriteMaterial;
     glowMat.color.copy(c);
-    glowMat.opacity = o.glowOpacity * 0.38;
+    glowMat.opacity = o.glowOpacity * 0.38 * (rig.pulseK ?? 1);
     rig.glow.scale.setScalar(KIND[rig.cfg.kind].glow * 1.5 * Math.max(o.glowScale, 0.01));
     rig.glow.visible = on;
     const coreMat = rig.core.material as SpriteMaterial;
     coreMat.color.copy(c);
-    coreMat.opacity = Math.min(1, o.glowOpacity * 1.05);
+    coreMat.opacity = Math.min(1, o.glowOpacity * 1.05 * Math.min(1.15, rig.pulseK ?? 1));
     rig.core.scale.setScalar(0.18 + 0.1 * o.glowScale);
     rig.core.visible = on;
     for (const p of rig.pools) {
@@ -2384,6 +2457,7 @@ export class SalonScene {
     this.setSelected(null);
     this.clearBursts();
     this.devices.dispose();
+    this.sleigh?.dispose();
     this.pixel?.dispose();
     this.blueprint?.dispose();
     this.ringTex?.dispose();
@@ -2520,13 +2594,15 @@ export class SalonScene {
     const fades = this.updateFades(this.now());
     const bursts = this.updateBursts(this.now());
     const devs = this.devices.tick(this.now());
+    const halos = this.updatePulseHalos(this.now());
+    const sleigh = this.sleigh?.update(this.now()) ?? { draw: false, keep: false };
     const alerts = this.updateAlerts(this.now());
     if (this.updateFrame(this.now())) animating = true;
     const moved = this.controls.update();
     const fading = this.updateWalls();
     this.syncAmbienceLights();
     const amb = this.animateAmbience(this.now());
-    if (moved || fading || animating || alerts.draw || amb.drew || view.draw || fades.draw || bursts.draw || devs.draw || printing.draw || tvf.draw || lvf.draw || res.draw || this.dirty) {
+    if (moved || fading || animating || alerts.draw || amb.drew || view.draw || fades.draw || bursts.draw || devs.draw || halos || sleigh.draw || printing.draw || tvf.draw || lvf.draw || res.draw || this.dirty) {
       this.dirty = false;
       if (this.pixel) {
         this.pixel.render(this.renderer, this.scene, this.camera);
@@ -2545,7 +2621,7 @@ export class SalonScene {
       this.checkAway();
     }
     if (this.continuous) this.dirty = true;
-    if (this.continuous || moved || fading || animating || alerts.keep || amb.animating || view.keep || fades.keep || bursts.keep || devs.keep || printing.keep || tvf.keep || lvf.keep || res.keep || (this.autoRotate && this.controls.autoRotate)) this.schedule();
+    if (this.continuous || moved || fading || animating || alerts.keep || amb.animating || view.keep || fades.keep || bursts.keep || devs.keep || sleigh.keep || printing.keep || tvf.keep || lvf.keep || res.keep || (this.autoRotate && this.controls.autoRotate)) this.schedule();
   };
 
   /** Tells the card when the camera is away from its home framing (a few cm of slack). */

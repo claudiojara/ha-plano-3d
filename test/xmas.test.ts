@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/layout";
-import { countdown, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, resolveXmas, xmasOn } from "../src/xmas";
+import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, resolveXmas, sleighPose, SLEIGH_MS, xmasOn } from "../src/xmas";
 
 const at = (iso: string) => new Date(iso);
 const CL = "America/Santiago";
@@ -133,5 +133,66 @@ describe("giftBoxes", () => {
     expect(lid.pos[1]).toBeLessThan(0.03);
     expect(Math.hypot(lid.pos[0] - spot.x, lid.pos[2] - spot.z)).toBeGreaterThan(spot.w / 2);
     expect(b[1].pos[1]).toBeGreaterThan(spot.h);
+  });
+});
+
+describe("resolveXmas: halos and moment", () => {
+  it("takes the lights whose halo pulses with the music and the shared midnight signal", () => {
+    expect(resolveXmas({ halos: ["light.a", "light.b"], moment: "input_button.sleigh" })).toEqual({ halos: ["light.a", "light.b"], moment: "input_button.sleigh" });
+    expect(resolveXmas({ moment: "input_datetime.sleigh" })).toEqual({ moment: "input_datetime.sleigh" });
+  });
+  it("rejects bad ones", () => {
+    expect(() => resolveXmas({ halos: "light.a" })).toThrow(/xmas.halos/);
+    expect(() => resolveXmas({ halos: ["switch.a"] })).toThrow(/xmas.halos/);
+    expect(() => resolveXmas({ moment: "light.a" })).toThrow(/xmas.moment/);
+  });
+});
+
+describe("countdownLive", () => {
+  it("screen readers hear the chip politely, but not the seconds of the last hour", () => {
+    expect(countdownLive({ kind: "days", days: 3 })).toBe("polite");
+    expect(countdownLive({ kind: "christmas" })).toBe("polite");
+    expect(countdownLive({ kind: "clock", seconds: 59 })).toBe("off");
+  });
+});
+
+describe("momentFired", () => {
+  it("fires when the signal entity changes to a new value it had not shown", () => {
+    expect(momentFired("2026-12-25T03:00:00+00:00", "2026-12-25T03:00:00.5+00:00")).toBe(true);
+  });
+  it("not on the first sight (a page opened later), nor when it stays, nor towards unavailable/unknown", () => {
+    expect(momentFired(undefined, "2026-12-25T03:00:00+00:00")).toBe(false);
+    expect(momentFired("a", "a")).toBe(false);
+    expect(momentFired("a", "unavailable")).toBe(false);
+    expect(momentFired("a", "unknown")).toBe(false);
+  });
+  it("back from unavailable is not a press either", () => {
+    expect(momentFired("unavailable", "2026-12-25T03:00:00+00:00")).toBe(false);
+  });
+});
+
+describe("sleighPose", () => {
+  const room = { length: 7.8, depth: 3.3, height: 2.4 };
+  it("crosses the room lengthwise above the roof, from outside one end to outside the other", () => {
+    const a = sleighPose(0, room);
+    const b = sleighPose(1, room);
+    expect(a.x).toBeLessThan(0);
+    expect(b.x).toBeGreaterThan(room.length);
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) expect(sleighPose(t, room).z).toBeGreaterThan(room.height + 0.3);
+  });
+  it("rises and comes down (an arc) low over the front half (the camera side), so the framing keeps it in view", () => {
+    expect(sleighPose(0.5, room).z).toBeGreaterThan(sleighPose(0, room).z);
+    expect(sleighPose(0.5, room).z).toBeGreaterThan(sleighPose(1, room).z);
+    expect(sleighPose(0.5, room).z).toBeLessThan(room.height + 1);
+    expect(sleighPose(0.5, room).y).toBeGreaterThan(room.depth / 2);
+    expect(sleighPose(0.5, room).y).toBeLessThan(room.depth);
+  });
+  it("is clamped outside 0..1 and pitches with the arc (nose up going up)", () => {
+    expect(sleighPose(-1, room)).toEqual(sleighPose(0, room));
+    expect(sleighPose(0.2, room).pitch).toBeGreaterThan(0);
+    expect(sleighPose(0.8, room).pitch).toBeLessThan(0);
+  });
+  it("lasts SLEIGH_MS (20 s)", () => {
+    expect(SLEIGH_MS).toBe(20000);
   });
 });

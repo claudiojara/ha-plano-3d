@@ -29,6 +29,8 @@ export interface ServiceAction {
   stopWith?: string;
   /** script.turn_on only: while this script runs, light changes in the scene fade over this many seconds */
   fade?: number;
+  /** after running it, the camera flies to this room view (its id in the room's `views`) */
+  view?: string;
 }
 
 export interface VisualAction {
@@ -61,6 +63,8 @@ export interface ActionConfig {
   stop_with?: string;
   /** script.turn_on only: seconds light changes fade over in the scene while this script runs (0..60) */
   fade?: number;
+  /** after running it, the camera flies to this room view (an id of the room's `views`) */
+  view?: string;
 }
 
 /** Built-in section titles (config data, shown translated): scenes, the light programs, actions without a section. */
@@ -119,6 +123,7 @@ export function resolveActions(cfg: ActionConfig[] | undefined, _states?: Record
       if (a.service !== "script.turn_on") throw new Error(`actions[${i}].fade is only for script.turn_on`);
       if (typeof a.fade !== "number" || !Number.isFinite(a.fade) || a.fade < 0 || a.fade > 60) throw new Error(`actions[${i}].fade must be a number of seconds (0 to 60)`);
     }
+    if (a.view !== undefined && (typeof a.view !== "string" || !a.view.trim())) throw new Error(`actions[${i}].view must be the id of one of the room's views`);
     return {
       kind: "service",
       name: a.name,
@@ -132,6 +137,7 @@ export function resolveActions(cfg: ActionConfig[] | undefined, _states?: Record
       ...roulette,
       ...(a.stop_with !== undefined ? { stopWith: a.stop_with } : {}),
       ...(a.fade !== undefined ? { fade: a.fade } : {}),
+      ...(a.view !== undefined ? { view: a.view } : {}),
     };
   });
 }
