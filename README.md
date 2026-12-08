@@ -1138,6 +1138,44 @@ muestran el mismo color, lo anuncia («Comienza el jugador Azul») y encuadra es
 En simulación, la tarjeta juega esta misma ruleta por su cuenta (con sus `lights`, `colors` y `count`) sobre la
 copia local, sin ejecutar el script ni enviar nada a Home Assistant (ver «Lo lúdico»).
 
+### Acciones rápidas
+
+`quick_actions` pone una fila de botones siempre visible sobre la sala, sin abrir ningún menú: arriba a la izquierda
+junto a la barra en escritorio y a lo largo del borde superior en el teléfono (se desplaza de lado si no cabe). Sirve
+para lo que se usa mucho en una temporada: las escenas de una celebración, una fiesta o un modo noche. Los botones
+aceptan las mismas claves que `actions` (escenas, scripts, `button.press`, `data`, `stop_with`, `fade`, `mode`) y
+además:
+
+- `active`: una entidad que enciende el botón mientras está `on` o `playing` (por ejemplo, el parlante donde suena la
+  música que inicia el script);
+- `stop_name`: el texto del botón mientras está encendido (por defecto «Detener «nombre»»).
+
+Un botón de script se enciende (color de acento y tres barras que se mueven) mientras el script corre o mientras su
+`active` está encendido; entonces un toque lo detiene (`stop_with` si lo tiene, si no `script.turn_off`). Las escenas
+solo se ejecutan. Como en el menú, iniciar una acción detiene antes los otros scripts en curso de la tarjeta.
+
+```yaml
+quick_actions:
+  title: Navidad            # opcional; en el teléfono solo queda el ícono
+  icon: mdi:pine-tree
+  items:
+    - name: Música navideña
+      icon: mdi:music-clef-treble
+      service: script.turn_on
+      target: { entity_id: script.musica_navidena }
+      stop_with: script.musica_navidena_detener
+      active: media_player.sala_luces
+      stop_name: Detener música
+    - name: Clásica
+      icon: mdi:pine-tree
+      service: scene.turn_on
+      target: { entity_id: scene.navidad_clasica }
+      data: { transition: 3 }
+```
+
+También vale una lista sin título (`quick_actions: [ ... ]`). Sin `quick_actions` no aparece nada. Se configura
+solo en YAML. En el arnés de desarrollo: `?quick=1`.
+
 ### Lámparas
 
 - **Contorno**: la lámpara con su panel abierto se ve contorneada (cascos invertidos de 1,8 cm alrededor de cada

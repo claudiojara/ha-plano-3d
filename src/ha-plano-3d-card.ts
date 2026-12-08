@@ -39,6 +39,7 @@ import { TV_SHOWS, tvLightCall } from "./tv-shows";
 import { CAMERA_TV_ID, CameraFeed, cameraName, openCameraStream, selectTv, type CameraStatus } from "./tv-camera";
 import { REAL_TV_ID, drawNowPlaying, hasRemote, keyToRemote, mediaCall, mediaControls, nowPlaying, powerOnCall, remoteCall, type MediaAction, type RemoteKey } from "./tv-media";
 import { formatNumber, formatValue, readingView } from "./readings";
+import { quickActive, quickTap, type QuickAction } from "./quick-actions";
 import { panelFit, stageStyle, type PanelFit } from "./panel-fit";
 import { GENERIC_ROOM, eventSupported, roomSupports } from "./room-config";
 import { LiveScheduler, liveBlocked, liveEvents, liveIcon, type LiveContext, type LiveEvent } from "./live-mode";
@@ -75,7 +76,7 @@ import { buildDayFile, dayDuration, dayFileName, dayTimeAt, replayFromFile, type
 import { canRecord, DayRecorder, downloadBlob, opaqueColor, overlayText } from "./day-video";
 import { parseTracks, PLAY_TICK_MS, PLAY_TICK_REDUCED_MS, playNext, REPLAY_HOURS, REPLAY_STEP_MS, replayRequests, ReplayStates, snapTime, sunAt, trackRows } from "./replay";
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 /** every text key (to check a computed key such as `weather.<state>` exists) */
 const TEXT_KEYS = DICTIONARIES.es;
 /** how long «Deshacer» stays up after a scene or a change from a panel (paused while pointed at or focused) */
@@ -544,8 +545,11 @@ export class HaSalon3dCard extends LitElement {
   /** Real or simulated states changed: sync the scene, running indicators and the roulette panel. */
   private onStates() {
     // re-render when the scenes' scripts start/stop (running indicators)
-    const sig = this.actions()
+    // and the quick buttons' scripts and `active` entities (lit while running or playing)
+    const quick = this._config?.quickActions?.items ?? [];
+    const sig = [...this.actions(), ...quick]
       .map((a) => (a.kind === "service" ? this.states[a.target.entity_id]?.state : ""))
+      .concat(quick.map((q) => (q.active ? this.states[q.active]?.state : "")))
       .join("|");
     const actionsChanged = sig !== this.actionSig;
     this.actionSig = sig;
@@ -2313,7 +2317,7 @@ export class HaSalon3dCard extends LitElement {
     return html`
       <ha-card lang=${this.uiLang}>
         ${this._config.title ? html`<h1 class="title">${this._config.title}</h1>` : nothing}
-        <div class="stage ${this._night ? "night" : ""} ${this._ahorro ? "saving" : ""} ${this._sim ? "sim" : ""} ${this._compact ? "compact" : ""} ${this.hasBar() ? "" : "nobar"}" style=${stageStyle(this._config.height, this._fit)} @scroll=${this.onStageScroll}>
+        <div class="stage ${this._night ? "night" : ""} ${this._ahorro ? "saving" : ""} ${this._sim ? "sim" : ""} ${this._compact ? "compact" : ""} ${this.hasBar() ? "" : "nobar"} ${this._config.quickActions ? "hasquick" : ""}" style=${stageStyle(this._config.height, this._fit)} @scroll=${this.onStageScroll}>
           <div class="gl"></div>
           ${this._ambience.vignette ? html`<div class="vignette" aria-hidden="true"></div>` : nothing}
           <div class="markers" role="group" aria-label=${this.t("card.lights_group")}>
@@ -2363,7 +2367,7 @@ export class HaSalon3dCard extends LitElement {
           ${this.renderPowerChips()}
           ${this._replay ? this.renderReplayBar() : this._print || (this._compact && this._selected) ? nothing : this.renderReadings()}
           ${this._replay || (this._compact && this._selected) ? nothing : this.renderTempLegend()}
-          ${this.renderToolbar()} ${this.renderLegend()}
+          ${this.renderToolbar()} ${this.renderLegend()} ${this.renderQuick()}
           ${this._sim
             ? html`<div class="simbadge">
                 <p role="status"><span class="simdot" aria-hidden="true"></span>${this.t("card.sim_badge")}${this._compact ? nothing : html`<small> · ${this.t("card.sim_badge_more")}</small>`}</p>
@@ -2794,6 +2798,39 @@ export class HaSalon3dCard extends LitElement {
       </div>
       ${this._menu && this.offered(this._menu) ? this.renderMenu() : nothing}
     `;
+  }
+
+  /**
+   * `quick_actions`: a row of buttons always over the room (no menu to open): top left beside the bar on a
+   * desktop, along the top on a phone (its bar is at the bottom; the row scrolls sideways when it does not fit).
+   * A script button is lit while it runs or its `active` entity plays, and then a tap stops it.
+   */
+  private renderQuick() {
+    const q = this._config?.quickActions;
+    if (!q || this._replay || (this._compact && this._selected)) return nothing;
+    return html`<div class="quick" role="group" aria-label=${q.title ?? this.t("quick.label")}>
+      ${q.title ? html`<span class="qtitle" aria-hidden="true">${q.icon ? html`<ha-icon class="qicon" .icon=${q.icon}></ha-icon>` : nothing}<span class="qtext">${q.title}</span></span>` : nothing}
+      ${q.items.map((a) => this.quickButton(a))}
+    </div>`;
+  }
+
+  private quickButton(a: QuickAction) {
+    const st = this.states;
+    const on = quickActive(a, st);
+    const stops = quickTap(a, st) === "stop";
+    const flash = this._flash === a.name;
+    const text = stops ? (a.stopName ?? this.t("menu.stop_x", { name: a.name })) : a.name;
+    const icon = stops ? "mdi:stop" : a.icon;
+    return html`<button
+      class="qa ${on ? "on" : ""} ${flash && !on ? "flash" : ""}"
+      title=${text}
+      aria-pressed=${a.service === "script.turn_on" ? (on ? "true" : "false") : nothing}
+      aria-busy=${flash ? "true" : nothing}
+      @click=${() => (quickTap(a, this.states) === "stop" ? this.stopAction(a) : this.runAction(a))}
+    >
+      ${on ? html`<span class="qlive" aria-hidden="true"><i></i><i></i><i></i></span>` : nothing}
+      ${icon ? html`<ha-icon class="qicon" .icon=${icon} aria-hidden="true"></ha-icon>` : nothing}<span class="qname">${text}</span>
+    </button>`;
   }
 
   /** «Luces», or «Dispositivos» when the card also lists blinds, doors, climate or switches in that menu. */
@@ -3937,7 +3974,8 @@ export class HaSalon3dCard extends LitElement {
    */
   private async makeRoomFor(entity: string): Promise<void> {
     if (this.simulator) return;
-    const prep = prepareFor(entity, this.actions(), this.states, this.uiLang);
+    // the quick buttons' scripts count too (a quick scene stops a running program like the menu does)
+    const prep = prepareFor(entity, [...this.actions(), ...(this._config?.quickActions?.items ?? [])], this.states, this.uiLang);
     if (!prep) return;
     for (const c of prep.calls) await this.callHa(c);
     const listen = (fn: () => void) => {
@@ -7254,7 +7292,161 @@ export class HaSalon3dCard extends LitElement {
         font-size: 11px;
       }
     }
+    /* quick_actions: one row of buttons over the room, top left beside the bar (desktop), along the top (phone);
+       a dark pill like the bar's buttons; a lit button (running, playing) in the accent */
+    .quick {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 3;
+      max-width: calc(100% - 380px);
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 999px;
+      border: 1px solid var(--s3d-line);
+      background: rgba(20, 22, 28, 0.84);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .quick::-webkit-scrollbar {
+      display: none;
+    }
+    .qtitle {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 10px 0 10px;
+      color: #b9b5ae;
+      font: 600 11px/1 system-ui, sans-serif;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .qtitle .qicon {
+      --mdc-icon-size: 18px;
+      width: 18px;
+      height: 18px;
+      color: var(--s3d-accent);
+    }
+    .qa {
+      flex: none;
+      position: relative;
+      min-height: 38px;
+      padding: 0 13px 0 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: #f1efea;
+      font: 600 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      white-space: nowrap;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .qa .qicon {
+      --mdc-icon-size: 18px;
+      width: 18px;
+      height: 18px;
+      flex: none;
+      color: #d9d5ce;
+    }
+    .qa:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .qa.flash {
+      background: rgba(255, 181, 61, 0.18);
+      background: color-mix(in srgb, var(--s3d-accent) 18%, transparent);
+      color: var(--s3d-accent);
+    }
+    .qa.flash .qicon {
+      color: var(--s3d-accent);
+    }
+    .qa.on {
+      background: var(--s3d-accent);
+      color: #1a1206;
+    }
+    .qa.on .qicon {
+      color: #1a1206;
+    }
+    .qa:focus-visible {
+      outline: 2px solid var(--s3d-accent);
+      outline-offset: -2px;
+    }
+    /* playing: three small bars bouncing at the start of a lit button */
+    .qlive {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 12px;
+    }
+    .qlive i {
+      width: 3px;
+      height: 100%;
+      border-radius: 1px;
+      background: currentColor;
+      transform-origin: bottom;
+      animation: qbar 0.9s ease-in-out infinite;
+    }
+    .qlive i:nth-child(2) {
+      animation-delay: -0.3s;
+    }
+    .qlive i:nth-child(3) {
+      animation-delay: -0.6s;
+    }
+    @keyframes qbar {
+      0%,
+      100% {
+        transform: scaleY(0.3);
+      }
+      50% {
+        transform: scaleY(1);
+      }
+    }
+    .stage.compact .quick {
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      max-width: none;
+      width: fit-content;
+      margin: 0 auto;
+    }
+    .stage.compact .qa {
+      min-height: 44px;
+    }
+    .stage.compact .qtitle {
+      padding: 0 4px 0 10px;
+    }
+    .stage.compact .qtitle .qtext {
+      display: none;
+    }
+    /* what lives at the top left moves below the row */
+    .stage.hasquick .simbadge,
+    .stage.hasquick .tlegend,
+    .stage.hasquick .toast {
+      top: 62px;
+    }
+    .stage.hasquick.compact .simbadge,
+    .stage.hasquick.compact .toast {
+      top: 66px;
+    }
+    .stage.hasquick.sim .tlegend,
+    .stage.hasquick.sim .toast {
+      top: 114px;
+    }
+    .stage.hasquick.compact.sim .toast {
+      top: 116px;
+    }
     @media (prefers-reduced-motion: reduce) {
+      .qlive i {
+        animation: none;
+      }
       .toast {
         animation: none;
       }

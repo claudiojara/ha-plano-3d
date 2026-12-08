@@ -107,6 +107,18 @@ const initial = {
   const tm = params.get("timer");
   if (tm === "0") delete cfg.timer_script;
   else if (tm) cfg.timer_script = "script.plano_3d_temporizador";
+  // ?quick=1: quick_actions, a row of buttons over the room (a scene, a looping script, a music toggle)
+  if (params.get("quick"))
+    cfg.quick_actions = {
+      title: "Navidad",
+      icon: "mdi:pine-tree",
+      items: [
+        { name: "Película", icon: "mdi:movie-open", service: "scene.turn_on", target: { entity_id: "scene.pelicula" } },
+        { name: "Comer", icon: "mdi:silverware-fork-knife", service: "scene.turn_on", target: { entity_id: "scene.modo_comer" } },
+        { name: "Show de luces", icon: "mdi:looks", service: "script.turn_on", target: { entity_id: "script.light_show" } },
+        { name: "Música", icon: "mdi:music-clef-treble", service: "script.turn_on", target: { entity_id: "script.tv_ir_power_on" }, active: "media_player.tv_music", stop_name: "Detener música", stop_with: "script.colores_ruleta" },
+      ],
+    };
   // ?style=pixel: the experimental pixel-art look (experimental_style: pixel)
   if (params.get("style")) cfg.experimental_style = params.get("style");
 }

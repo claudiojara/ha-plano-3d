@@ -58,6 +58,8 @@ describe("the example home as an explicit example config", () => {
   it("resolves to exactly what the card drew for the example home before the implicit defaults were removed", () => {
     const resolved = JSON.parse(JSON.stringify(resolveConfig(CONFIG)));
     for (const k of EXTRA_KEYS) delete resolved[k];
+    expect(resolved.quickActions).toBeNull(); // quick_actions: newer than the baseline, none in the example
+    delete resolved.quickActions;
     expect(resolved).toEqual(JSON.parse(baseline));
   });
 

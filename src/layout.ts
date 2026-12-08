@@ -4,6 +4,7 @@
  * config, room included, lives under src/examples/.
  */
 import { resolveActions, type Action } from "./actions";
+import { resolveQuickActions, type QuickBar } from "./quick-actions";
 import { type DayNight, resolveDayNight } from "./daylight";
 import { liveEvents, resolveLive, resolveLiveScenes, type LiveConfig } from "./live-mode";
 import { resolveCamera, type CameraConfig } from "./tv-camera";
@@ -64,6 +65,8 @@ export interface ResolvedConfig {
   live: LiveConfig;
   /** which parts of the menus are offered (all by default) */
   menu: MenuConfig;
+  /** the always-visible row of buttons over the room (`quick_actions`); null = none */
+  quickActions: QuickBar | null;
   /** what tapping a lamp does, for the lights without their own `tap_action` */
   tapAction: TapAction;
   /** weather entity whose condition the windows show (rain, snow, fog); null: none */
@@ -167,7 +170,7 @@ export function resolveConfig(config: CardConfig): ResolvedConfig {
     throw new Error("`tv_lights` must be a list of light entities (light.*)");
   }
   const live = resolveLive(config.live);
-  const res: ResolvedConfig = { lights, height, presence, ambience: resolveAmbience(config.ambience), powerSaving: ps ?? false, dayNight: resolveDayNight(config.day_night), tv: room.tv ? tv : null, readings, room, actions: resolveActions(config.actions), tvLights: [...(tvl ?? [])], camera: resolveCamera(config.camera), liveScenes: resolveLiveScenes(config.live_scenes, liveEvents(live).map((e) => e.id), config.live === undefined), live, menu: resolveMenu(config.menu), tapAction: resolveTapAction(config.tap_action) ?? "panel", weather: resolveWeather(config.weather), sun: resolveSun(config.sun), devices: resolveDevices(config, room), fun: resolveFun(config.fun), residents: resolveResidents(config.residents, live), roulette: resolveRoulette(config.roulette), seasonal: resolveSeasonal(config.seasonal), style: resolveStyle(config.style), timerScript: resolveTimerScript(config.timer_script), panelPosition: resolvePanelPosition(config.panel_position), viewMode: resolveViewMode(config.view_mode), alerts: resolveAlerts(config.alerts), rainSensor: resolveRainSensor(config.rain_sensor) };
+  const res: ResolvedConfig = { lights, height, presence, ambience: resolveAmbience(config.ambience), powerSaving: ps ?? false, dayNight: resolveDayNight(config.day_night), tv: room.tv ? tv : null, readings, room, actions: resolveActions(config.actions), tvLights: [...(tvl ?? [])], camera: resolveCamera(config.camera), liveScenes: resolveLiveScenes(config.live_scenes, liveEvents(live).map((e) => e.id), config.live === undefined), live, menu: resolveMenu(config.menu), quickActions: resolveQuickActions(config.quick_actions), tapAction: resolveTapAction(config.tap_action) ?? "panel", weather: resolveWeather(config.weather), sun: resolveSun(config.sun), devices: resolveDevices(config, room), fun: resolveFun(config.fun), residents: resolveResidents(config.residents, live), roulette: resolveRoulette(config.roulette), seasonal: resolveSeasonal(config.seasonal), style: resolveStyle(config.style), timerScript: resolveTimerScript(config.timer_script), panelPosition: resolvePanelPosition(config.panel_position), viewMode: resolveViewMode(config.view_mode), alerts: resolveAlerts(config.alerts), rainSensor: resolveRainSensor(config.rain_sensor) };
   if (resolveExperimentalStyle(config.experimental_style)) res.experimentalStyle = "pixel";
   if (g !== undefined) res.brightnessGamma = g;
   if (config.title) res.title = config.title;

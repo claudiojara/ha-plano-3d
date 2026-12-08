@@ -106,6 +106,8 @@ export interface CardConfig {
   readings?: { name?: string; position?: RoomPosition; entities?: string[]; entity?: string }[] | false;
   /** parts of the menus to hide: { scenes, lights, view, live, ambience, views, simulation: false }; omitted = all shown */
   menu?: Partial<Record<import("./menu-config").MenuKey, boolean>>;
+  /** buttons always visible over the room: { title?, icon?, items: [actions + active?, stop_name?] } or a list; omitted = none */
+  quick_actions?: unknown;
   /** what tapping a lamp does: panel (default) or toggle (long press opens the panel) */
   tap_action?: import("./menu-config").TapAction;
   /** weather entity shown on the windows (rain, snow, fog): weather.x; omitted or false = none */
