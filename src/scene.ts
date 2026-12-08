@@ -770,12 +770,14 @@ export class SalonScene {
   }
 
   private sleigh?: SleighLayer;
+  /** the sleigh's shaders are compiled (once, after the preload) */
+  private sleighWarm = false;
 
   /** `xmas.moment`: the sleigh crosses over the roof (SLEIGH_MS); `still` (reduced motion, Modo ahorro): it hovers. */
   flySleigh(still: boolean) {
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     const minSide = typeof screen === "undefined" ? 1000 : Math.min(screen.width, screen.height);
-    this.sleigh ??= new SleighLayer(this.scene, this.glowTex, { length: this.L, depth: this.D, height: this.H }, { coarse, minSide });
+    this.sleigh ??= new SleighLayer(this.scene, this.glowTex, { length: this.L, depth: this.D, height: this.H }, { coarse, minSide }, () => this.requestRender());
     this.camera.updateMatrixWorld();
     const right = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
     const p = this.camera.position;
@@ -798,7 +800,14 @@ export class SalonScene {
 
   /** Fetches the sleigh's model ahead (the countdown's last hour), so every screen starts together. */
   preloadSleigh() {
-    preloadSleighModel();
+    void preloadSleighModel().then((m) => {
+      if (!m || this.disposed || this.sleighWarm) return;
+      this.sleighWarm = true;
+      const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+      const minSide = typeof screen === "undefined" ? 1000 : Math.min(screen.width, screen.height);
+      this.sleigh ??= new SleighLayer(this.scene, this.glowTex, { length: this.L, depth: this.D, height: this.H }, { coarse, minSide }, () => this.requestRender());
+      this.sleigh.warm(() => this.renderer.compile(this.scene, this.camera));
+    });
   }
 
   /** The latest beat energy (0..1) for the "live" pulse. */
@@ -2613,13 +2622,14 @@ export class SalonScene {
     const devs = this.devices.tick(this.now());
     const halos = this.updatePulseHalos(this.now());
     const sleigh = this.sleigh?.update(this.now()) ?? { draw: false, keep: false };
+    const deer = this.devices.reindeerWave(this.sleigh?.waveK(this.now()), this.now());
     const alerts = this.updateAlerts(this.now());
     if (this.updateFrame(this.now())) animating = true;
     const moved = this.controls.update();
     const fading = this.updateWalls();
     this.syncAmbienceLights();
     const amb = this.animateAmbience(this.now());
-    if (moved || fading || animating || alerts.draw || amb.drew || view.draw || fades.draw || bursts.draw || devs.draw || halos || sleigh.draw || printing.draw || tvf.draw || lvf.draw || res.draw || this.dirty) {
+    if (moved || fading || animating || alerts.draw || amb.drew || view.draw || fades.draw || bursts.draw || devs.draw || halos || sleigh.draw || deer || printing.draw || tvf.draw || lvf.draw || res.draw || this.dirty) {
       this.dirty = false;
       if (this.pixel) {
         this.pixel.render(this.renderer, this.scene, this.camera);

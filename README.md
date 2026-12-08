@@ -125,11 +125,12 @@ propia) se muestra tal cual. Los textos están en `src/i18n.ts`.
 
 ## Instalación
 
-1. Descarga `ha-plano-3d-card.js` de la última versión en
+1. Descarga `ha-plano-3d-card.js` y `ha-plano-3d-sleigh.glb` (el modelo del trineo de medianoche) de la última versión en
    [Releases](https://github.com/claudiojara/ha-plano-3d/releases) (o desde el **Marketplace** de Home Assistant,
    que antes se llamaba HACS → Repositorios personalizados → `https://github.com/claudiojara/ha-plano-3d`,
    categoría *Dashboard*; así los pasos 2 y 3 se hacen solos).
-2. Súbelo a `/config/www/` (por ejemplo con el complemento File editor). Si la carpeta `www` no existía,
+2. Sube los dos archivos juntos a `/config/www/` (por ejemplo con el complemento File editor; sin el `.glb`, el trineo
+   vuela como un modelo simple de cajas). Si la carpeta `www` no existía,
    reinicia Home Assistant una vez.
 3. Ajustes → Paneles → ⋮ → Recursos → agrega `/local/ha-plano-3d-card.js?v=1` como **Módulo JavaScript**
    (con el Marketplace esto es automático). En cada versión nueva, sube el número de `?v=`.
@@ -1190,7 +1191,7 @@ quick_actions:
     - name: Noche Buena
       icon: mdi:star-shooting-outline
       service: script.turn_on
-      target: { entity_id: script.noche_buena }
+      target: { entity_id: script.christmas_eve }
       view: arbol               # opcional; después la cámara vuela a esa vista de la sala (su id en room.views)
 ```
 
@@ -1430,13 +1431,16 @@ sirven como interruptor común). Con el modo encendido:
   los cascabeles brillan, visibles ya desde lejos. A los 9 s, sobre el árbol (`style: xmas_tree`; sin árbol, sobre el
   centro de la sala), cae una lluvia de destellos y la estrella da un fogonazo; el 25 los regalos se abren en ese
   instante y no antes (la ráfaga dorada de violet-fall-card se sincroniza con `burst_delay=9000`). Al final el trineo
-  se encoge en un punto de luz que estalla en una estrella de cuatro puntas. El modelo (`ha-plano-3d-sleigh.glb`,
+  se encoge en un punto de luz que estalla en una estrella de cuatro puntas. Si hay un reno en el techo
+  (`xmas_lights` con `reindeer`), al paso cercano del trineo se levanta sobre las patas traseras, saluda con una pata
+  delantera y sus focos titilan más fuerte unos 2,6 s, y vuelve suave a su pose. El modelo (`ha-plano-3d-sleigh.glb`,
   ~200 KB y 4 draw calls, un archivo de la release junto
   al JS que HACS instala en la misma carpeta) se descarga solo al lanzarse el momento, o antes en la última hora de la
   cuenta regresiva para que todas las pantallas empiecen juntas; si no carga, vuela un trineo de cajas.
   Todas las pantallas abiertas lo ven a la vez y ninguna llama a Home Assistant: la escena, la música y el aviso
   pertenecen solo a la automatización que presiona el botón (por ejemplo a las 00:00 del 25), y «Lanzar ahora» es el
-  mismo botón. Al abrir la página después no aparece; con movimiento reducido o Modo ahorro queda quieto sobre la sala.
+  mismo botón. Al abrir la página después no aparece, ni en una pantalla que recibe la pulsación tarde (más de 90 s
+  después de la hora del botón, o de su `last_changed` si el valor no es una hora: una tablet que se despierta); con movimiento reducido o Modo ahorro queda quieto sobre la sala.
 - El chip de cuenta regresiva se anuncia con `aria-live="polite"`, salvo en la última hora (`off`), para que un lector
   de pantalla no lea cada segundo.
 

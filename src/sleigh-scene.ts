@@ -47,6 +47,7 @@ import { dustCount, groundGlow, makeFlight, ribbonStrip, sleighScale, type Fligh
 import { canSwap, keepTrack, ModelCache, sleighModelUrl } from "./sleigh-model";
 import { crossed, exitFx, finaleFlash, finaleSpot, glowLevel, rainOn, WAVE_K } from "./sleigh-fx";
 import { SLEIGH_MS } from "./xmas";
+import { VERSION } from "./version";
 
 interface SleighModel {
   scene: Group;
@@ -56,7 +57,7 @@ interface SleighModel {
 /** One load per page, shared by every card (they all start together). */
 const MODEL = new ModelCache<SleighModel>(async () => {
   const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
-  const gltf = await new GLTFLoader().loadAsync(sleighModelUrl(import.meta.url));
+  const gltf = await new GLTFLoader().loadAsync(sleighModelUrl(import.meta.url, VERSION));
   // a glow of its own colour, so it reads against the night room (the materials are shared by every clone); the
   // colours are per vertex, so the emissive is multiplied by them in the shader
   gltf.scene.traverse((o) => {
@@ -81,8 +82,8 @@ const MODEL = new ModelCache<SleighModel>(async () => {
 });
 
 /** Fetch the model ahead (the countdown's last hour). */
-export function preloadSleighModel() {
-  void MODEL.request();
+export function preloadSleighModel(): Promise<SleighModel | null> {
+  return MODEL.request();
 }
 
 const DUST_LIFE = 2.6; // s at most
@@ -226,12 +227,18 @@ export class SleighLayer {
   private lastEmit = 0;
   private next = 0;
   private scale = 1;
+  /** still: hides the hovering sleigh after SLEIGH_MS (no animation loop spins meanwhile) */
+  private stillTimer?: ReturnType<typeof setTimeout>;
+  /** the model's clone, made once and flown again on every launch */
+  private modelBody?: { holder: Group; length: number };
 
   constructor(
     private parent: Object3D,
     private glowTex: Texture,
     private room: FlightRoom,
     private device: { coarse: boolean; minSide: number },
+    /** asks the scene for one frame (still: the model arriving late, the end of the hover) */
+    private redraw: () => void = () => {},
   ) {}
 
   get flying(): boolean {
@@ -272,11 +279,43 @@ export class SleighLayer {
     this.flash!.visible = this.star!.visible = false;
     this.place(still ? 0.4 : 0);
     this.paintLights(now, still ? 0.4 : 0);
-    if (still) this.scatter();
-    else this.clearDust();
+    clearTimeout(this.stillTimer);
+    if (still) {
+      this.scatter();
+      this.stillTimer = setTimeout(() => {
+        this.stop();
+        this.redraw();
+      }, SLEIGH_MS);
+    } else this.clearDust();
+  }
+
+  /**
+   * The flight's fraction while it really flies (the roof reindeer greets it at the close pass); undefined when
+   * still (reduced motion, Modo ahorro) or not flying.
+   */
+  waveK(now: number): number | undefined {
+    return this.root?.visible && !this.still ? this.k(now) : undefined;
+  }
+
+  /**
+   * Compiles the shaders ahead (with the preload, so the first take-off does not stutter): everything of the
+   * flight is shown for one `compile` call and hidden again. Never while flying.
+   */
+  warm(compile: () => void) {
+    if (this.root?.visible) return;
+    this.build();
+    if (MODEL.ready) this.useModel(MODEL.ready);
+    const parts = [this.root, this.dust, this.ribbon, this.glow, this.shade, this.lights, this.flash, this.star];
+    for (const o of parts) if (o) o.visible = true;
+    try {
+      compile();
+    } finally {
+      for (const o of parts) if (o) o.visible = false;
+    }
   }
 
   stop() {
+    clearTimeout(this.stillTimer);
     for (const o of [this.root, this.dust, this.ribbon, this.glow, this.shade, this.lights, this.flash]) if (o) o.visible = false;
   }
 
@@ -288,7 +327,7 @@ export class SleighLayer {
       this.stop();
       return { draw: true, keep: false };
     }
-    if (this.still) return { draw: false, keep: true };
+    if (this.still) return { draw: false, keep: false }; // the hover ends on its timer
     if (now - this.last < 33) return { draw: false, keep: true };
     const dt = this.last ? (now - this.last) / 1000 : 0;
     this.last = now;
@@ -311,7 +350,9 @@ export class SleighLayer {
   }
 
   dispose() {
+    clearTimeout(this.stillTimer);
     this.dropBody();
+    this.modelBody = undefined;
     (this.spark?.material as SpriteMaterial | undefined)?.dispose();
     (this.star?.material as SpriteMaterial | undefined)?.dispose();
     this.starTex?.dispose();
@@ -422,8 +463,15 @@ export class SleighLayer {
   }
 
   private useModel(m: SleighModel) {
-    this.setBody(centred(cloneSkinned(m.scene) as Group), true, m.clips);
-    if (this.root?.visible) this.place(this.still ? 0.4 : this.k(performance.now()));
+    this.modelBody ??= centred(cloneSkinned(m.scene) as Group);
+    this.setBody(this.modelBody, true, m.clips);
+    if (this.root?.visible) {
+      const now = performance.now();
+      const k = this.still ? 0.4 : this.k(now);
+      this.place(k);
+      this.paintLights(now, k);
+      this.redraw();
+    }
   }
 
   /** Removes the current body; the box sleigh's own geometry and materials go too (the model's are shared). */
@@ -431,6 +479,7 @@ export class SleighLayer {
     const b = this.body;
     if (!b) return;
     b.mixer?.stopAllAction();
+    b.mixer?.uncacheRoot(b.holder);
     b.holder.removeFromParent();
     if (!b.model)
       b.holder.traverse((o) => {

@@ -8,6 +8,9 @@ describe("sleighModelUrl", () => {
     expect(sleighModelUrl("https://ha.example/hacsfiles/ha-plano-3d/ha-plano-3d-card.js?v=1-v0.9.0")).toBe(`https://ha.example/hacsfiles/ha-plano-3d/${SLEIGH_FILE}`);
     expect(sleighModelUrl("http://127.0.0.1:5178/src/sleigh-model.ts")).toBe(`http://127.0.0.1:5178/src/${SLEIGH_FILE}`);
   });
+  it("carries the card's version, so a cached model (HA keeps them a month) never outlives its script", () => {
+    expect(sleighModelUrl("https://ha.example/hacsfiles/ha-plano-3d/ha-plano-3d-card.js?v=1-v0.9.1", "0.9.1")).toBe(`https://ha.example/hacsfiles/ha-plano-3d/${SLEIGH_FILE}?v=0.9.1`);
+  });
 });
 
 describe("shouldPreload", () => {

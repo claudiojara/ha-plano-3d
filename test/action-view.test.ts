@@ -3,7 +3,7 @@ import { resolveActions } from "../src/actions";
 import { resolveConfig } from "../src/layout";
 import { resolveQuickActions } from "../src/quick-actions";
 
-const NB = { name: "Noche Buena", service: "script.turn_on", target: { entity_id: "script.noche_buena" } };
+const NB = { name: "Noche Buena", service: "script.turn_on", target: { entity_id: "script.christmas_eve" } };
 const base = { type: "custom:ha-plano-3d-card", lights: [] } as const;
 
 describe("actions: view (the camera flies to a room view after running it)", () => {

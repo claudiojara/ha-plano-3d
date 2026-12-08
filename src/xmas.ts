@@ -245,14 +245,25 @@ export function countdownLive(c: Countdown | null): "polite" | "off" {
 
 const NO_VALUE = ["unavailable", "unknown", ""];
 
+/** How old a press may be and still fly the sleigh (ms): a screen that wakes up later draws nothing. */
+export const MOMENT_FRESH_MS = 90_000;
+
+/** A Home Assistant timestamp with its offset (an input_button's state: when it was pressed). */
+const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?([+-]\d\d:\d\d|Z)$/;
+
 /**
  * The midnight signal fired: its entity changed from a value seen before to a new real one (a press of the
  * input_button, a new input_datetime). Never on first sight (a page opened later) nor back from unavailable, so
- * every open screen draws the sleigh once, together, and none of them acts on Home Assistant.
+ * every open screen draws the sleigh once, together, and none of them acts on Home Assistant. With `now`, only a
+ * fresh change: the value's own time (an input_button's press), else the entity's `changedAt` (last_changed),
+ * within MOMENT_FRESH_MS either way (a tablet whose connection dropped gets the press hours later: no sleigh).
  */
-export function momentFired(prev: string | undefined, next: string | undefined): boolean {
+export function momentFired(prev: string | undefined, next: string | undefined, now?: number, changedAt?: string): boolean {
   if (prev === undefined || next === undefined || prev === next) return false;
-  return !NO_VALUE.includes(prev) && !NO_VALUE.includes(next);
+  if (NO_VALUE.includes(prev) || NO_VALUE.includes(next)) return false;
+  if (now === undefined) return true;
+  const at = STAMP.test(next) ? Date.parse(next) : changedAt ? Date.parse(changedAt) : Number.NaN;
+  return Math.abs(now - at) < MOMENT_FRESH_MS;
 }
 
 /** How long the sleigh takes to cross (ms). */

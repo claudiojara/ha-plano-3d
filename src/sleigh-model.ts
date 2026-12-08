@@ -8,9 +8,14 @@ import type { Countdown } from "./xmas";
 /** The model's file name: a release asset (HACS downloads every asset of the release into the card's folder). */
 export const SLEIGH_FILE = "ha-plano-3d-sleigh.glb";
 
-/** The model's address, next to the module that asks for it (the card's bundle once built). */
-export function sleighModelUrl(moduleUrl: string): string {
-  return new URL(SLEIGH_FILE, moduleUrl).href;
+/**
+ * The model's address, next to the module that asks for it (the card's bundle once built), with the card's
+ * `version`: Home Assistant serves these files cached for a month, and a new model must come with its script.
+ */
+export function sleighModelUrl(moduleUrl: string, version?: string): string {
+  const u = new URL(SLEIGH_FILE, moduleUrl);
+  if (version) u.searchParams.set("v", version);
+  return u.href;
 }
 
 /** Fetch the model ahead: in the countdown's last hour. */

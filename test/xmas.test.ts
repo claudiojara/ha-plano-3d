@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../src/layout";
-import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, resolveXmas, giftsDuringMoment, awaitingMoment, FINALE_K, SLEIGH_MS, treeScale, xmasOn } from "../src/xmas";
+import { countdown, countdownLive, dayKey, formatClock, giftBoxes, giftLayout, giftsFor, momentFired, MOMENT_FRESH_MS, resolveXmas, giftsDuringMoment, awaitingMoment, FINALE_K, SLEIGH_MS, treeScale, xmasOn } from "../src/xmas";
 
 const at = (iso: string) => new Date(iso);
 const CL = "America/Santiago";
@@ -191,6 +191,22 @@ describe("momentFired", () => {
   });
   it("back from unavailable is not a press either", () => {
     expect(momentFired("unavailable", "2026-12-25T03:00:00+00:00")).toBe(false);
+  });
+  it("only a fresh press: the button's own time within 90 s of now (a screen waking up later draws nothing)", () => {
+    const press = "2026-12-25T03:00:00.123+00:00";
+    const at = Date.parse(press);
+    expect(momentFired("2026-12-24T20:00:00+00:00", press, at + 2000)).toBe(true);
+    expect(momentFired("2026-12-24T20:00:00+00:00", press, at - 30_000)).toBe(true); // the screen's clock runs behind
+    expect(momentFired("2026-12-24T20:00:00+00:00", press, at + MOMENT_FRESH_MS + 1)).toBe(false);
+    expect(momentFired("2026-12-24T20:00:00+00:00", press, at + 8 * 3600_000)).toBe(false);
+    expect(MOMENT_FRESH_MS).toBe(90_000);
+  });
+  it("a value that is not a time (an input_select, a counter) is judged by the entity's last_changed", () => {
+    const changed = "2026-12-25T03:00:00+00:00";
+    const at = Date.parse(changed);
+    expect(momentFired("a", "b", at + 1000, changed)).toBe(true);
+    expect(momentFired("a", "b", at + 120_000, changed)).toBe(false);
+    expect(momentFired("a", "b", at + 1000)).toBe(false); // nothing to tell how old it is
   });
 });
 

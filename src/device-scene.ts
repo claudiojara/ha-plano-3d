@@ -43,6 +43,7 @@ import type { Opening, RoomSpec, WallName } from "./room";
 import type { RoomPosition } from "./types";
 import { bounceScale, BOUNCE_MS } from "./feedback";
 import { bulbLevel, FAST_SPEED, stepMs, type PulseMode } from "./pulse";
+import { reindeerPose } from "./reindeer-wave";
 import { GIFT_COLORS, giftBoxes, giftLayout, RIBBON_COLORS, treeScale, type GiftBox, type Gifts, type GiftSpot } from "./xmas";
 
 /** how far a device on a cut-away wall fades (the wall itself goes to 0.07) */
@@ -92,6 +93,10 @@ interface Lamps {
   mesh: InstancedMesh;
   colors: Color[];
   phase: number[];
+  /** halos of its own (lamps on a moving part: the roof reindeer), instead of the rig's shared ones */
+  halo?: Points;
+  /** the roof reindeer's bulbs: they twinkle harder while it greets the sleigh */
+  wave?: boolean;
 }
 
 interface Twinkle {
@@ -161,6 +166,10 @@ const WINDOW_HIT_DEPTH_TOP = 0.7;
 
 export class DeviceLayer {
   private rigs = new Map<string, DeviceRig>();
+  /** the roof reindeer's moving parts (xmas_lights with `reindeer`), posed while it greets the sleigh */
+  private deer?: { rig: DeviceRig; rear: Group; leg: Group; head: Group };
+  private deerGlow = 0;
+  private deerPosed = false;
   private windows = new Map<string, WindowHit>();
   private top = false;
   private group = new Group();
@@ -727,16 +736,44 @@ export class DeviceLayer {
     const halo = tree.halos.geometry.getAttribute("color") as BufferAttribute;
     let h = 0;
     for (const l of tree.lamps) {
+      const own = l.halo?.geometry.getAttribute("color") as BufferAttribute | undefined;
+      const boost = on && l.wave ? this.deerGlow : 0;
       l.colors.forEach((base, i) => {
-        const b = !on ? 0.09 : twinkling ? bulbLevel(this.pulse, t, l.phase[i], this.pulseEnergy) : 0.9;
+        let b = !on ? 0.09 : twinkling ? bulbLevel(this.pulse, t, l.phase[i], this.pulseEnergy) : 0.9;
+        // greeting the sleigh: a fast, strong flicker over the twinkle
+        if (boost > 0) b *= 1 + boost * (0.6 + 0.6 * Math.sin(now / 45 + l.phase[i] * 6.283));
         l.mesh.setColorAt(i, c.copy(base).multiplyScalar(b));
-        halo.setXYZ(h++, c.r * 0.8, c.g * 0.8, c.b * 0.8);
+        if (own) own.setXYZ(i, c.r * 0.8, c.g * 0.8, c.b * 0.8);
+        else halo.setXYZ(h++, c.r * 0.8, c.g * 0.8, c.b * 0.8);
       });
       if (l.mesh.instanceColor) l.mesh.instanceColor.needsUpdate = true;
+      if (own) {
+        own.needsUpdate = true;
+        l.halo!.visible = on;
+      }
     }
     halo.needsUpdate = true;
     tree.halos.visible = on;
     tree.extra?.(on, this.pulse === "fast" ? t * FAST_SPEED : t, twinkling);
+  }
+
+  /**
+   * The roof reindeer at a fraction `k` of the sleigh's flight (undefined: no flight, or a still one): it rears up
+   * and waves at the close pass, then settles back. Returns true when it moved (a frame to draw).
+   */
+  reindeerWave(k: number | undefined, now: number): boolean {
+    const d = this.deer;
+    if (!d || !this.rigs.has(d.rig.cfg.entity) || this.rigs.get(d.rig.cfg.entity) !== d.rig) return false;
+    const p = reindeerPose(k ?? Number.NaN);
+    const resting = p.glow === 0;
+    if (resting && !this.deerPosed) return false;
+    this.deerPosed = !resting;
+    d.rear.rotation.z = p.rear;
+    d.leg.rotation.z = p.leg;
+    d.head.rotation.z = -p.head;
+    this.deerGlow = p.glow;
+    this.paintTree(d.rig, now, this.twinkles(d.rig));
+    return true;
   }
 
   /** Christmas lights on the music (see pulse.ts): the mode and the latest beat energy (0..1). */
@@ -814,18 +851,37 @@ export class DeviceLayer {
       g.position.copy(this.w(x, y, H));
       g.rotation.y = Math.atan2(-along.z, along.x);
       rig.root.add(g);
-      const { frame, bulbs } = reindeerFrame();
+      // rear (on the hind hooves) → body → the near front leg and the head, each on its own pivot
+      const parts = reindeerParts();
+      const rear = new Group();
+      rear.position.copy(parts.hind);
+      g.add(rear);
+      const body = new Group();
+      body.position.copy(parts.hind).multiplyScalar(-1);
+      rear.add(body);
+      const leg = new Group();
+      leg.position.copy(parts.leg.pivot);
+      const head = new Group();
+      head.position.copy(parts.head.pivot);
+      body.add(leg, head);
       const white = new MeshBasicMaterial({ color: 0x9a9ca4, toneMapped: false });
-      const mesh = add(frame, white, g);
+      const mesh = add(parts.body.frame, white, body);
+      add(parts.leg.frame, white, leg);
+      add(parts.head.frame, white, head);
+      for (const [part, parent] of [[parts.body, body], [parts.leg, leg], [parts.head, head]] as const) {
+        const l = this.lamps(new SphereGeometry(0.02, 6, 5), part.bulbs.map((p) => ({ p })), () => 0xffcf4a);
+        l.wave = true;
+        l.halo = this.halos(parent, part.bulbs, 0.17);
+        parent.add(l.mesh);
+        lamps.push(l);
+      }
+      this.deer = { rig, rear, leg, head };
       g.updateMatrixWorld(true);
-      const spots = bulbs.map((p) => p.clone().applyMatrix4(g.matrixWorld));
-      lamps.push(this.lamps(new SphereGeometry(0.02, 6, 5), spots.map((p) => ({ p })), () => 0xffcf4a));
-      glowAt.push(...spots);
       extras.push((on) => white.color.setHex(on ? 0xf6f8ff : 0x9a9ca4, SRGBColorSpace));
       hitBox = new Box3().setFromObject(mesh).expandByScalar(0.08);
       rig.anchor.copy(this.w(x, y, H + 1.3));
     }
-    for (const l of lamps) rig.root.add(l.mesh);
+    for (const l of lamps) if (!l.mesh.parent) rig.root.add(l.mesh);
     rig.tree = {
       lamps,
       halos: this.halos(rig.root, glowAt, 0.17),
@@ -1182,62 +1238,75 @@ function starGeometry(r: number): BufferGeometry {
   return new ShapeGeometry(s);
 }
 
+type DeerPart = "body" | "leg" | "head";
+
 /**
- * A wire reindeer (local metres: x forward, y up, standing on y = 0, ~1.2 m to the antler tips): its frame as
- * thin rods merged into one geometry, and where its outline bulbs go (one side, every ~7 cm along the rods).
+ * A wire reindeer (local metres: x forward, y up, standing on y = 0, ~1.2 m to the antler tips), in three parts that
+ * move on their own (greeting the sleigh): the body with the hind and far legs, the near front leg (local to its
+ * shoulder, `pivot`) and the neck, head and antlers (local to the neck's base). Each part's frame is thin rods merged
+ * into one geometry, with where its outline bulbs go (one side, every ~7 cm along the rods). `hind`: the hind hooves,
+ * where it rears up.
  */
-export function reindeerFrame(): { frame: BufferGeometry; bulbs: Vector3[] } {
+export function reindeerParts(): { hind: Vector3 } & Record<DeerPart, { frame: BufferGeometry; bulbs: Vector3[]; pivot: Vector3 }> {
   type P = [number, number];
-  const side: [P, P][] = [
+  // [from, to, part]: a front leg on the near side waves, so only that side's copy of it is the "leg" part
+  const side: [P, P, DeerPart][] = [
     // body
-    [[-0.32, 0.56], [0.24, 0.6]],
-    [[-0.3, 0.38], [0.22, 0.4]],
-    [[-0.32, 0.56], [-0.3, 0.38]],
-    [[0.24, 0.6], [0.22, 0.4]],
+    [[-0.32, 0.56], [0.24, 0.6], "body"],
+    [[-0.3, 0.38], [0.22, 0.4], "body"],
+    [[-0.32, 0.56], [-0.3, 0.38], "body"],
+    [[0.24, 0.6], [0.22, 0.4], "body"],
     // legs
-    [[0.18, 0.4], [0.22, 0.0]],
-    [[0.24, 0.42], [0.3, 0.02]],
-    [[-0.24, 0.38], [-0.27, 0.0]],
-    [[-0.3, 0.4], [-0.36, 0.03]],
+    [[0.18, 0.4], [0.22, 0.0], "body"],
+    [[0.24, 0.42], [0.3, 0.02], "leg"],
+    [[-0.24, 0.38], [-0.27, 0.0], "body"],
+    [[-0.3, 0.4], [-0.36, 0.03], "body"],
     // neck and head
-    [[0.2, 0.6], [0.34, 0.86]],
-    [[0.26, 0.5], [0.4, 0.82]],
-    [[0.34, 0.86], [0.52, 0.8]],
-    [[0.52, 0.8], [0.5, 0.73]],
-    [[0.5, 0.73], [0.4, 0.78]],
+    [[0.2, 0.6], [0.34, 0.86], "head"],
+    [[0.26, 0.5], [0.4, 0.82], "head"],
+    [[0.34, 0.86], [0.52, 0.8], "head"],
+    [[0.52, 0.8], [0.5, 0.73], "head"],
+    [[0.5, 0.73], [0.4, 0.78], "head"],
     // antlers
-    [[0.35, 0.87], [0.28, 1.08]],
-    [[0.28, 1.08], [0.2, 1.17]],
-    [[0.28, 1.08], [0.36, 1.2]],
-    [[0.31, 0.98], [0.42, 1.04]],
+    [[0.35, 0.87], [0.28, 1.08], "head"],
+    [[0.28, 1.08], [0.2, 1.17], "head"],
+    [[0.28, 1.08], [0.36, 1.2], "head"],
+    [[0.31, 0.98], [0.42, 1.04], "head"],
     // tail
-    [[-0.32, 0.56], [-0.4, 0.62]],
+    [[-0.32, 0.56], [-0.4, 0.62], "body"],
   ];
-  const rods: BufferGeometry[] = [];
-  const bulbs: Vector3[] = [];
+  const pivot: Record<DeerPart, Vector3> = { body: new Vector3(), leg: new Vector3(0.24, 0.42, 0), head: new Vector3(0.23, 0.55, 0) };
+  const rods: Record<DeerPart, BufferGeometry[]> = { body: [], leg: [], head: [] };
+  const bulbs: Record<DeerPart, Vector3[]> = { body: [], leg: [], head: [] };
   const up = new Vector3(0, 1, 0);
-  const rod = (a: Vector3, b: Vector3) => {
-    const len = a.distanceTo(b);
-    const g = new CylinderGeometry(0.009, 0.009, len, 5);
+  const rod = (part: DeerPart, a0: Vector3, b0: Vector3) => {
+    const a = a0.clone().sub(pivot[part]);
+    const b = b0.clone().sub(pivot[part]);
+    const g = new CylinderGeometry(0.009, 0.009, a.distanceTo(b), 5);
     g.applyQuaternion(new Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize()));
     const mid = a.clone().add(b).multiplyScalar(0.5);
     g.translate(mid.x, mid.y, mid.z);
-    rods.push(g);
+    rods[part].push(g);
   };
   const W = 0.07;
   for (const z of [-W, W])
-    for (const [[x1, y1], [x2, y2]] of side) {
+    for (const [[x1, y1], [x2, y2], tag] of side) {
+      const part: DeerPart = tag === "leg" && z < 0 ? "body" : tag;
       const a = new Vector3(x1, y1, z);
       const b = new Vector3(x2, y2, z);
-      rod(a, b);
+      rod(part, a, b);
       if (z > 0) {
         const n = Math.max(1, Math.round(a.distanceTo(b) / 0.07));
-        for (let i = 0; i < n; i++) bulbs.push(a.clone().lerp(b, (i + 0.5) / n).add(new Vector3(0, 0, 0.012)));
+        for (let i = 0; i < n; i++) bulbs[part].push(a.clone().lerp(b, (i + 0.5) / n).add(new Vector3(0, 0, 0.012)).sub(pivot[part]));
       }
     }
   // cross rods between the two sides (back, shoulders, hips, head)
-  for (const [x, y] of [[-0.32, 0.56], [0.24, 0.6], [-0.3, 0.38], [0.22, 0.4], [0.34, 0.86], [0.52, 0.8]] as P[]) rod(new Vector3(x, y, -W), new Vector3(x, y, W));
-  const frame = mergeGeometries(rods)!;
-  rods.forEach((g) => g.dispose());
-  return { frame, bulbs };
+  for (const [x, y, part] of [[-0.32, 0.56, "body"], [0.24, 0.6, "body"], [-0.3, 0.38, "body"], [0.22, 0.4, "body"], [0.34, 0.86, "head"], [0.52, 0.8, "head"]] as [number, number, DeerPart][])
+    rod(part, new Vector3(x, y, -W), new Vector3(x, y, W));
+  const out = (part: DeerPart) => {
+    const frame = mergeGeometries(rods[part])!;
+    rods[part].forEach((g) => g.dispose());
+    return { frame, bulbs: bulbs[part], pivot: pivot[part] };
+  };
+  return { hind: new Vector3(-0.33, 0, 0), body: out("body"), leg: out("leg"), head: out("head") };
 }

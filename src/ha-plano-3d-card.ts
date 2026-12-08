@@ -79,7 +79,7 @@ import { buildDayFile, dayDuration, dayFileName, dayTimeAt, replayFromFile, type
 import { canRecord, DayRecorder, downloadBlob, opaqueColor, overlayText } from "./day-video";
 import { parseTracks, PLAY_TICK_MS, PLAY_TICK_REDUCED_MS, playNext, REPLAY_HOURS, REPLAY_STEP_MS, replayRequests, ReplayStates, snapTime, sunAt, trackRows } from "./replay";
 
-const VERSION = "0.9.0";
+import { VERSION } from "./version";
 /** every text key (to check a computed key such as `weather.<state>` exists) */
 const TEXT_KEYS = DICTIONARIES.es;
 /** how long «Deshacer» stays up after a scene or a change from a panel (paused while pointed at or focused) */
@@ -4300,7 +4300,7 @@ export class HaSalon3dCard extends LitElement {
     const id = this._config?.xmas?.moment;
     if (!id) return;
     const v = this.states[id]?.state;
-    if (momentFired(this.momentSeen, v) && this.xmasActive() && !this._replay && !this.videoDay && this.isShown()) {
+    if (momentFired(this.momentSeen, v, Date.now(), this.states[id]?.last_changed) && this.xmasActive() && !this._replay && !this.videoDay && this.isShown()) {
       this.scene?.flySleigh(!this.profile.decorativeMotion || reducedMotion());
       // the presents (the 25th) open at the finale over the tree, not at take-off
       this.momentAt = this.xmasNow();
