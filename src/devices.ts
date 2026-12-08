@@ -17,11 +17,12 @@ export type DeviceKind = "cover" | "opening" | "climate" | "switch";
 export type CoverStyle = "blind" | "curtain";
 /**
  * How a switch is drawn: a plug or a puck (default); a Christmas tree whose lights are the switch (`xmas_tree`);
- * or Christmas lights outside the house (`xmas_lights`): a string along the eaves of some walls, optionally a
- * curtain of stars on one wall and a lit reindeer on the roof.
+ * Christmas lights outside the house (`xmas_lights`): a string along the eaves of some walls, optionally a
+ * curtain of stars on one wall and a lit reindeer on the roof; or a warm white icicle string along the top of a
+ * window, inside, on its curtain rod (`xmas_window`).
  */
-export type SwitchStyle = "plug" | "xmas_tree" | "xmas_lights";
-export const SWITCH_STYLES: readonly SwitchStyle[] = ["plug", "xmas_tree", "xmas_lights"];
+export type SwitchStyle = "plug" | "xmas_tree" | "xmas_lights" | "xmas_window";
+export const SWITCH_STYLES: readonly SwitchStyle[] = ["plug", "xmas_tree", "xmas_lights", "xmas_window"];
 export type ClimateUnit = "ac" | "heater";
 export type OpeningType = "window" | "door";
 /** How a door or window opens: a leaf turning on its hinge (default) or a leaf sliding along the wall. */
@@ -52,8 +53,10 @@ export interface DeviceConfig {
   style?: CoverStyle;
   /** climate: a wall split unit or a floor heater (default by height: ac from 1.2 m up) */
   unit?: ClimateUnit;
-  /** switches (not fans): drawn as a Christmas tree (`style: xmas_tree`) or as lights outside the house (`style: xmas_lights`) */
-  look?: "xmas_tree" | "xmas_lights";
+  /** switches (not fans): drawn as a Christmas tree (`style: xmas_tree`), lights outside the house (`style: xmas_lights`) or along a window (`style: xmas_window`) */
+  look?: "xmas_tree" | "xmas_lights" | "xmas_window";
+  /** xmas_window: the window whose top (inside, along the curtain rod) carries the string */
+  window?: OpeningRef;
   /** xmas_lights: the walls whose eaves (outside, along the top) carry the string, in order */
   walls?: WallName[];
   /** xmas_lights: the wall a curtain of stars hangs on (outside) */
@@ -171,6 +174,7 @@ export function resolveDevices(cfg: Partial<Record<DeviceKey, unknown>>, room: R
       }
       if (kind === "cover" || kind === "opening") placeOnOpening(d, item, room, at, kind);
       else if (kind === "switch" && item.style === "xmas_lights") placeOutside(d, item, room, at);
+      else if (kind === "switch" && item.style === "xmas_window") placeOnWindowTop(d, item, room, at);
       else placeInRoom(d, item, room, at);
       if (virtual) d.entity = virtualCoverId(openingName(room, d.opening!));
       if (kind === "cover") {
@@ -188,7 +192,7 @@ export function resolveDevices(cfg: Partial<Record<DeviceKey, unknown>>, room: R
         const tap = resolveTapAction(item.tap_action, `${at}.tap_action`);
         if (tap) d.tap_action = tap;
         if (item.style !== undefined && item.style !== "plug") {
-          if (item.style !== "xmas_tree" && item.style !== "xmas_lights") throw new Error(`${at}.style must be ${SWITCH_STYLES.join(", ")}`);
+          if (item.style !== "xmas_tree" && item.style !== "xmas_lights" && item.style !== "xmas_window") throw new Error(`${at}.style must be ${SWITCH_STYLES.join(", ")}`);
           if (domainOf(d.entity) === "fan") throw new Error(`${at}.style: ${item.style} is for a switch or input_boolean (its lights), not a fan`);
           d.look = item.style;
         }
@@ -278,6 +282,16 @@ function placeOutside(d: DeviceConfig, item: Record<string, unknown>, room: Room
     if (r[0] < -0.5 || r[0] > length + 0.5 || r[1] < -0.5 || r[1] > depth + 0.5) throw new Error(`${at}.reindeer is off the roof: x 0..${length}, y 0..${depth} m`);
     d.reindeer = [r[0], r[1]];
   }
+}
+
+/** xmas_window: on a window of the room (`window: east`, `east:2`), along its top inside; not a point nor furniture. */
+function placeOnWindowTop(d: DeviceConfig, item: Record<string, unknown>, room: RoomSpec, at: string) {
+  if (item.position !== undefined || item.furniture !== undefined) throw new Error(`${at}: xmas_window hangs on a window (window: east); not position or furniture`);
+  const names = list(openingNames(room, "window").map((o) => o.name));
+  if (item.window === undefined) throw new Error(`${at} needs window: <wall> (windows: ${names})`);
+  const ref = typeof item.window === "string" ? findOpening(room, "window", item.window) : undefined;
+  if (!ref) throw new Error(`${at}.window: "${String(item.window)}" is not a window of the room (windows: ${names}; "east:2" is the east wall's second one)`);
+  d.window = ref;
 }
 
 /**
@@ -386,6 +400,28 @@ export function stringBulbs(length: number, step = 0.12, span = 0.6, sag = 0.05)
     const u = (i / n) * length;
     const k = (u % span) / span;
     out.push([u, sag * 4 * k * (1 - k)]);
+  }
+  return out;
+}
+
+/** xmas_window: the warm white of the bulbs (sRGB), like a 2700 K fairy string. */
+export const WARM_WHITE = 0xffd9a0;
+
+/**
+ * An icicle string `length` metres long: bulbs along the rod (dv 0, every `step` m) and, every `strand` m, a short
+ * strand dangling below with 2 to 4 bulbs, its length cycling so the fringe looks uneven. Offsets [u along, dv down].
+ */
+export function icicleBulbs(length: number, step = 0.08, strand = 0.16): [number, number][] {
+  const out: [number, number][] = [];
+  const n = Math.max(1, Math.round(length / step));
+  for (let i = 0; i <= n; i++) out.push([(i / n) * length, 0]);
+  const m = Math.max(1, Math.round(length / strand));
+  const drops = [0.12, 0.2, 0.08, 0.16, 0.24, 0.1];
+  for (let i = 0; i < m; i++) {
+    const u = ((i + 0.5) / m) * length;
+    const drop = drops[i % drops.length];
+    const k = Math.max(2, Math.round(drop / 0.055));
+    for (let j = 1; j <= k; j++) out.push([u, (drop * j) / k]);
   }
   return out;
 }

@@ -25,6 +25,8 @@ import {
   stepTarget,
   switchCall,
   stringBulbs,
+  icicleBulbs,
+  WARM_WHITE,
   twinkle,
 } from "../src/devices";
 import { deviceIcon } from "../src/device-panels";
@@ -122,7 +124,7 @@ describe("resolveDevices", () => {
     expect(err({ switches: [{ entity: "switch.x", position: [1, 1, 1], tap_action: "more" }] })).toThrow("switches[0].tap_action must be panel or toggle");
     expect(err({ switches: [{ entity: "switch.x", position: [1, 1, 1] }, { entity: "switch.x", furniture: "mesa" }] })).toThrow("already on the card");
     expect(err({ openings: [{ entity: "binary_sensor.a", door: "south" }, { entity: "binary_sensor.b", door: "south" }] })).toThrow("openings[1]: that door already has binary_sensor.a under openings");
-    expect(err({ switches: [{ entity: "switch.x", position: [1, 1, 0], style: "lamp" }] })).toThrow("switches[0].style must be plug, xmas_tree, xmas_lights");
+    expect(err({ switches: [{ entity: "switch.x", position: [1, 1, 0], style: "lamp" }] })).toThrow("switches[0].style must be plug, xmas_tree, xmas_lights, xmas_window");
     expect(err({ switches: [{ entity: "fan.x", position: [1, 1, 0], style: "xmas_tree" }] })).toThrow("not a fan");
     // a blind and a window sensor share a window
     expect(resolveDevices({ covers: [{ entity: "cover.a", window: "east" }], openings: [{ entity: "binary_sensor.v", window: "east" }] }, ROOM)).toHaveLength(2);
@@ -415,5 +417,49 @@ describe("style: xmas_lights (Christmas lights outside the house)", () => {
     const mid = b.find(([u]) => Math.abs(u - 0.3) < 1e-9)!;
     expect(mid[1]).toBeCloseTo(0.05);
     for (const [, dv] of b) expect(dv).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("style: xmas_window (warm white lights along the top of a window, inside)", () => {
+  const D = (item: Record<string, unknown>) => resolveDevices({ switches: [{ entity: "switch.luces_ventana", style: "xmas_window", ...item }] }, ROOM);
+
+  it("hangs on a window of the room, named like covers do", () => {
+    expect(D({ window: "east" })).toEqual([{ kind: "switch", entity: "switch.luces_ventana", look: "xmas_window", window: { wall: "east", index: 0, type: "window" } }]);
+    expect(D({ window: "east:2" })).toEqual([{ kind: "switch", entity: "switch.luces_ventana", look: "xmas_window", window: { wall: "east", index: 2, type: "window" } }]);
+  });
+
+  it("explains what is wrong", () => {
+    expect(() => D({})).toThrow("switches[0] needs window: <wall> (windows: east, east:2)");
+    expect(() => D({ window: "south" })).toThrow("switches[0].window: \"south\" is not a window of the room");
+    expect(() => D({ window: "east", position: [1, 1, 0] })).toThrow("xmas_window hangs on a window");
+    expect(() => resolveDevices({ switches: [{ entity: "fan.x", style: "xmas_window", window: "east" }] }, ROOM)).toThrow("not a fan");
+  });
+
+  it("shows string lights in the menu", () => {
+    const [d] = D({ window: "east" });
+    expect(deviceIcon(d, { entity_id: "switch.luces_ventana", state: "on", attributes: {} } as HassEntity)).toBe("mdi:string-lights");
+    expect(deviceIcon(d, { entity_id: "switch.luces_ventana", state: "off", attributes: {} } as HassEntity)).toBe("mdi:string-lights-off");
+  });
+
+  it("is a string along the rod with short icicle strands dangling below it", () => {
+    const b = icicleBulbs(2);
+    const rod = b.filter(([, dv]) => dv < 0.03);
+    const drops = b.filter(([, dv]) => dv >= 0.03);
+    expect(rod.length).toBeGreaterThan(10);
+    expect(drops.length).toBeGreaterThan(10);
+    for (const [u, dv] of b) {
+      expect(u).toBeGreaterThanOrEqual(0);
+      expect(u).toBeLessThanOrEqual(2 + 1e-9);
+      expect(dv).toBeLessThanOrEqual(0.3);
+    }
+    // strands of different lengths
+    expect(new Set(drops.map(([, dv]) => dv.toFixed(2))).size).toBeGreaterThan(2);
+  });
+
+  it("glows warm white", () => {
+    const r = (WARM_WHITE >> 16) & 255, g = (WARM_WHITE >> 8) & 255, bl = WARM_WHITE & 255;
+    expect(r).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(bl);
+    expect(bl).toBeGreaterThan(80);
   });
 });

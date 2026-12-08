@@ -145,6 +145,12 @@ if (tree) {
     : { entity: "switch.luces_navidad", name: "Luces de Navidad", position: room === "generic" ? [4.4, 0.6, 0] : [4.3, 3.15, 0], style: "xmas_tree", tap_action: "toggle" };
   cfg.switches = [...(cfg.switches ?? []), sw];
 }
+// ?xmas_window=on|off: warm white icicle lights along the top of the east window, by the dining table (style: xmas_window)
+const xmasWindow = params.get("xmas_window");
+if (xmasWindow) {
+  const cfg = initial as Record<string, any>;
+  cfg.switches = [...(cfg.switches ?? []), { entity: "switch.luces_navidad_ventana", name: "Luces de Navidad ventana", style: "xmas_window", window: "east", tap_action: "toggle" }];
+}
 // ?realtv=0: no real TV (the room's TV still has its 3D screen)
 if (params.get("realtv") === "0") delete (initial as { tv?: unknown }).tv;
 card.setConfig(initial);
@@ -167,6 +173,7 @@ const mock = createMockHass(
   },
 );
 if (tree) mock.external("switch.luces_navidad", tree === "on" ? "on" : "off", { friendly_name: "Luces de Navidad" });
+if (xmasWindow) mock.external("switch.luces_navidad_ventana", xmasWindow === "on" ? "on" : "off", { friendly_name: "Luces de Navidad ventana" });
 // ?theme=light: a light Home Assistant theme (its card background and text colors, as HA sets them on :root)
 if (params.get("theme") === "light") document.documentElement.classList.add("light");
 // ?sun=day | night | <elevation>,<azimuth> (degrees): sun.sun (default: night, below the horizon)

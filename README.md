@@ -765,6 +765,9 @@ switches:                        # switch.*, fan.*, input_boolean.*: en un punto
     walls: [south, east]         # los aleros por donde va la guirnalda (por fuera, arriba)
     stars: east                  # opcional; una cortina de estrellas colgando de ese muro
     reindeer: [6.6, 0.4]         # opcional; un reno de alambre con luces, de pie en el techo sobre ese punto
+  - entity: switch.luces_ventana   # luces de Navidad colgando del riel de una cortina (style: xmas_window)
+    style: xmas_window
+    window: east                 # la ventana sobre la que cuelgan, por dentro, a lo largo de su borde de arriba
   - entity: input_boolean.arbolito
     position: [4.3, 3.1, 0]
     style: xmas_tree             # un árbol de Navidad en el suelo (o uno chico sobre un mueble): sus luces son el switch
@@ -816,7 +819,8 @@ switches:                        # switch.*, fan.*, input_boolean.*: en un punto
 - **Luces de Navidad.** `style: xmas_tree` dibuja un árbol en maceta con adornos, regalos y una guirnalda en espiral;
   `style: xmas_lights` pone las luces afuera de la casa: una guirnalda multicolor colgando de los aleros de `walls`,
   una cortina de estrellas en `stars` (desde dentro se ve por sus ventanas) y un reno blanco de alambre con luces
-  amarillas en el techo (`reindeer`). Apagadas son vidrio oscuro; encendidas brillan y **titilan** (~8 cuadros por
+  amarillas en el techo (`reindeer`). `style: xmas_window` cuelga una guirnalda cálida tipo cascada (blanco cálido,
+  con hebras cortas) por dentro, a lo largo del riel sobre la ventana `window:`, un poco más ancha que ella. Apagadas son vidrio oscuro; encendidas brillan y **titilan** (~8 cuadros por
   segundo, solo mientras están encendidas; quietas en Modo ahorro o con movimiento reducido). Para un `switch` o un
   `input_boolean`, no un ventilador. Tocarlas (el reno, o el alero del primer muro) sigue `tap_action`.
 - **Movimiento y costo.** Nada se anima en reposo. Una persiana, cortina o puerta se mueve 0,7 s al cambiar de estado

@@ -38,7 +38,7 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { CLIMATE_COLORS, domainOf, STAR_COLORS, STRING_COLORS, stringBulbs, twinkle, TWINKLE_MS, easeInOut, FAN_SPIN_MS, FAN_STOP_MS, fanSpeed, furnitureTop, leafTravel, MOVE_MS, openingOf, slideLeaves, type DeviceConfig, type DeviceVisual } from "./devices";
+import { CLIMATE_COLORS, domainOf, icicleBulbs, STAR_COLORS, STRING_COLORS, stringBulbs, WARM_WHITE, twinkle, TWINKLE_MS, easeInOut, FAN_SPIN_MS, FAN_STOP_MS, fanSpeed, furnitureTop, leafTravel, MOVE_MS, openingOf, slideLeaves, type DeviceConfig, type DeviceVisual } from "./devices";
 import type { Opening, RoomSpec, WallName } from "./room";
 import type { RoomPosition } from "./types";
 import { bounceScale, BOUNCE_MS } from "./feedback";
@@ -452,6 +452,7 @@ export class DeviceLayer {
     const fan = domainOf(rig.cfg.entity) === "fan";
     if (rig.cfg.look === "xmas_tree") return this.buildTree(rig, add);
     if (rig.cfg.look === "xmas_lights") return this.buildOutdoorLights(rig, add);
+    if (rig.cfg.look === "xmas_window") return this.buildWindowLights(rig);
     if (!fan) {
       if (rig.cfg.furniture) return this.buildPuck(rig, add, led);
       const p = rig.cfg.position!;
@@ -768,6 +769,37 @@ export class DeviceLayer {
     rig.apply = () => {};
   }
 
+  /**
+   * `style: xmas_window`: a warm white icicle string inside, along the curtain rod over a window: from a little
+   * before the window to a little past it, just under the ceiling, with short strands dangling. Same lamps, halos
+   * and twinkle as the other Christmas lights; built in world space, the tap box is the strip along the rod.
+   */
+  private buildWindowLights(rig: DeviceRig) {
+    const { height: H } = this.room.size;
+    const ref = rig.cfg.window!;
+    const o = openingOf(this.room, ref)!;
+    const f = wallFrame(this.room, ref.wall);
+    const wallLen = ref.wall === "north" || ref.wall === "south" ? this.room.size.length : this.room.size.depth;
+    const u0 = Math.max(0.03, o.u0 - 0.12);
+    const u1 = Math.min(wallLen - 0.03, o.u1 + 0.12);
+    const rod = Math.min(H - 0.06, o.v1 + 0.14);
+    const inset = 0.1;
+    const spots = icicleBulbs(u1 - u0).map(([u, dv]) => this.w(...f.at(u0 + u, rod - dv, inset)));
+    const lamps = [this.lamps(new SphereGeometry(0.014, 6, 5), spots.map((p) => ({ p })), () => WARM_WHITE)];
+    rig.root.add(lamps[0].mesh);
+    rig.tree = { lamps, halos: this.halos(rig.root, spots, 0.12), step: -1 };
+    const mid = (u0 + u1) / 2;
+    rig.anchor.copy(this.w(...f.at(mid, rod + 0.05, inset + 0.2)));
+    const a = dirW(f.along);
+    const L = u1 - u0;
+    const hitBox = new Box3().setFromCenterAndSize(this.w(...f.at(mid, rod - 0.1, inset)), new Vector3(Math.abs(a.x) > 0.5 ? L : 0.25, 0.32, Math.abs(a.z) > 0.5 ? L : 0.25));
+    hitBox.getCenter(rig.hit.position);
+    hitBox.getSize(rig.hit.scale);
+    rig.fixedHit = true;
+    this.paintTree(rig, 0, false);
+    rig.apply = () => {};
+  }
+
   /** A tree whose lights are on and may move (not in Modo ahorro nor with reduced motion): it keeps twinkling. */
   private twinkles(r: DeviceRig): boolean {
     return !!r.tree && this.spinMotion && !!r.visual && r.visual.amount > 0.5 && r.visual.available;
@@ -856,7 +888,7 @@ export class DeviceLayer {
 
   bounce(entity: string): boolean {
     const rig = this.rigs.get(entity);
-    if (!rig || rig.cfg.kind === "cover" || rig.cfg.kind === "opening" || rig.cfg.look === "xmas_lights") return false;
+    if (!rig || rig.cfg.kind === "cover" || rig.cfg.kind === "opening" || rig.cfg.look === "xmas_lights" || rig.cfg.look === "xmas_window") return false;
     rig.bounce = performance.now();
     return true;
   }

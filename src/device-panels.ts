@@ -117,7 +117,7 @@ export function deviceIcon(d: DeviceConfig, st: HassEntity | undefined): string 
     case "climate":
       return st?.state === "heat" ? "mdi:fire" : st?.state === "cool" ? "mdi:snowflake" : on && st?.state !== "off" ? "mdi:thermostat" : "mdi:hvac-off";
     default:
-      if (d.look === "xmas_lights") return st?.state === "on" ? "mdi:string-lights" : "mdi:string-lights-off";
+      if (d.look === "xmas_lights" || d.look === "xmas_window") return st?.state === "on" ? "mdi:string-lights" : "mdi:string-lights-off";
       if (d.look === "xmas_tree") return st?.state === "on" ? "mdi:pine-tree" : "mdi:pine-tree-variant-outline";
       return domainOf(d.entity) === "fan" ? (st?.state === "on" ? "mdi:fan" : "mdi:fan-off") : domainOf(d.entity) === "input_boolean" ? "mdi:toggle-switch-variant" : st?.state === "on" ? "mdi:power-plug" : "mdi:power-plug-off";
   }

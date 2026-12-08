@@ -744,6 +744,9 @@ export class SalonCardEditor extends LitElement {
         // a virtual cover (3D only) has a name instead of an entity
         const virtual = key === "covers" && d.virtual === true;
         const place = placementOf(d);
+        // lights along a window go on one of the room's windows
+        const onWindow = key === "switches" && d.style === "xmas_window";
+        const rowOptions = onWindow ? placementOptions(room, "covers") : options;
         const extra: FieldSchema[] =
           key === "covers"
             ? [{ name: "style", selector: { select: { mode: "dropdown", options: [{ value: "blind", label: t("editor.style_blind") }, { value: "curtain", label: t("editor.style_curtain") }] } } }]
@@ -754,7 +757,7 @@ export class SalonCardEditor extends LitElement {
                     { name: "device_tap", selector: { select: { mode: "dropdown", options: [{ value: "default", label: t("editor.tap_default") }, { value: "panel", label: t("editor.tap_panel") }, { value: "toggle", label: t("editor.tap_toggle") }] } } },
                     ...(entity.startsWith("fan.")
                       ? []
-                      : [{ name: "switch_style", selector: { select: { mode: "dropdown", options: [{ value: "plug", label: t("editor.style_plug") }, { value: "xmas_tree", label: t("editor.style_xmas_tree") }, { value: "xmas_lights", label: t("editor.style_xmas_lights") }] } } } as FieldSchema]),
+                      : [{ name: "switch_style", selector: { select: { mode: "dropdown", options: [{ value: "plug", label: t("editor.style_plug") }, { value: "xmas_tree", label: t("editor.style_xmas_tree") }, { value: "xmas_lights", label: t("editor.style_xmas_lights") }, { value: "xmas_window", label: t("editor.style_xmas_window") }] } } } as FieldSchema]),
                   ]
                 : key === "openings"
                   ? [
@@ -774,7 +777,7 @@ export class SalonCardEditor extends LitElement {
                       ...(entity.startsWith("binary_sensor.") ? [{ name: "open_amount", selector: { number: { min: 0.05, max: 1, step: 0.05, mode: "slider" } } } as FieldSchema] : []),
                     ]
                   : [];
-        const placeOptions = (options.includes(place) ? options : [place, ...options]).map((v) => ({ value: v, label: placeLabel(v) }));
+        const placeOptions = (rowOptions.includes(place) ? rowOptions : [place, ...rowOptions]).map((v) => ({ value: v, label: placeLabel(v) }));
         const name = virtual
           ? typeof d.name === "string" && d.name
             ? d.name
@@ -801,7 +804,7 @@ export class SalonCardEditor extends LitElement {
               place,
               ...(key === "covers" ? { style: d.style ?? "blind" } : {}),
               ...(key === "climate" ? { type: d.type ?? "auto" } : {}),
-              ...(key === "switches" ? { device_tap: d.tap_action ?? "default", switch_style: d.style === "xmas_tree" || d.style === "xmas_lights" ? d.style : "plug" } : {}),
+              ...(key === "switches" ? { device_tap: d.tap_action ?? "default", switch_style: d.style === "xmas_tree" || d.style === "xmas_lights" || d.style === "xmas_window" ? d.style : "plug" } : {}),
               ...(key === "openings" ? { opening_style: d.style ?? "default", open_amount: typeof d.open_amount === "number" ? d.open_amount : 1 } : {}),
             },
             (v) => {
@@ -812,13 +815,18 @@ export class SalonCardEditor extends LitElement {
               if (key === "covers" && v.style !== (d.style ?? "blind")) patch.style = v.style === "curtain" ? "curtain" : undefined;
               if (key === "climate" && v.type !== (d.type ?? "auto")) patch.type = v.type === "ac" || v.type === "heater" ? v.type : undefined;
               if (key === "switches" && v.device_tap !== (d.tap_action ?? "default")) patch.tap_action = v.device_tap === "panel" || v.device_tap === "toggle" ? v.device_tap : undefined;
-              const style = d.style === "xmas_tree" || d.style === "xmas_lights" ? d.style : "plug";
+              const style = d.style === "xmas_tree" || d.style === "xmas_lights" || d.style === "xmas_window" ? d.style : "plug";
               if (key === "switches" && v.switch_style !== undefined && v.switch_style !== style) {
-                if (v.switch_style === "xmas_lights") Object.assign(patch, { style: "xmas_lights", walls: ["south"], position: undefined, furniture: undefined });
+                const firstWindow = placementOptions(room, "covers")[0]?.slice("window:".length);
+                delete patch.place;
+                if (v.switch_style === "xmas_lights") Object.assign(patch, { style: "xmas_lights", walls: ["south"], window: undefined, position: undefined, furniture: undefined });
+                else if (v.switch_style === "xmas_window" && firstWindow) Object.assign(patch, { style: "xmas_window", window: firstWindow, walls: undefined, stars: undefined, reindeer: undefined, position: undefined, furniture: undefined });
+                else if (v.switch_style === "xmas_window") return; // a room without windows: nothing to hang them on
                 else {
                   patch.style = v.switch_style === "xmas_tree" ? "xmas_tree" : undefined;
                   // back inside the room from the eaves: a point in the middle of the floor
                   if (style === "xmas_lights") Object.assign(patch, { walls: undefined, stars: undefined, reindeer: undefined, position: [round2(room.size.length / 2), round2(room.size.depth / 2), 0] });
+                  if (style === "xmas_window") Object.assign(patch, { window: undefined, position: [round2(room.size.length / 2), round2(room.size.depth / 2), 0] });
                 }
               }
               if (key === "openings" && v.opening_style !== (d.style ?? "default")) patch.style = v.opening_style === "swing" || v.opening_style === "slide" ? v.opening_style : undefined;
