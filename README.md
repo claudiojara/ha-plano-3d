@@ -1419,7 +1419,10 @@ sirven como interruptor común). Con el modo encendido:
   la energía del cuadro en vivo de una tira WLED de la sala (la que la tarjeta ya dibuja en vivo), normalizada a su
   rango reciente y suavizada (sube rápido, baja más lento) para que no quede plana ni parpadee. Sin vista en vivo
   (https sin `wled_secure_host`, otra pantalla con la conexión, tira apagada) titilan más rápido. Las luces de
-  `halos:` laten igual con su halo. Como mucho 20 redibujos por segundo; en Modo ahorro, con movimiento reducido, al
+  `halos:` laten igual con su halo. Mientras suena la música, una luz de `halos:` que Home Assistant reporta apagada
+  (LedFx la maneja por fuera: WLED por DDP, Hue por Entertainment) se dibuja encendida: con el color medio del cuadro
+  en vivo de la tira si trae luz, o en rojo, verde y dorado; una tira WLED en `halos:` muestra su cuadro en vivo y, si
+  llega en negro, una persecución navideña simulada. Como mucho 20 redibujos por segundo; en Modo ahorro, con movimiento reducido, al
   repetir el día o al grabar video vuelven al titileo normal.
 - **Trineo de medianoche** (`moment:`): cada vez que esa entidad cambia a un valor nuevo (un `input_button` que se
   presiona, un `input_datetime`), un trineo con renos vuela sobre la casa en 20 s y en tres actos, encuadrado desde la
@@ -1454,7 +1457,7 @@ xmas: true                                # por fecha: del 1 al 30 de diciembre 
 xmas:
   entity: input_boolean.modo_navidad           # input_boolean, switch o binary_sensor: el modo sigue su "on"
   music: media_player.living              # opcional; con él en playing, las luces de Navidad laten con la música
-  halos: [light.lampara_tv, light.lampara_comedor]  # opcional; luces cuyo halo late con ellas
+  halos: [light.lampara_tv, light.lampara_comedor]  # opcional; luces cuyo halo late con ellas (encendidas mientras suena)
   moment: input_button.trineo              # opcional; cada pulsación hace cruzar el trineo sobre el techo
 ```
 

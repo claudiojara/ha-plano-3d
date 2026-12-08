@@ -6,7 +6,8 @@ import { frameEnergy, PulseMeter, pulseMode } from "./pulse";
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { live } from "lit/directives/live.js";
 import { controlsFor } from "./capabilities";
-import { displayColor, hsToRgb, kelvinToRgb, rgbCss, rgbToHs } from "./color";
+import { frameColor, haloDisplay, stripDark, XMAS_COLORS, XMAS_STRIP_EFFECT } from "./xmas-halos";
+import { displayColor, hsToRgb, kelvinToRgb, rgbCss, rgbToHs, type DisplayColor } from "./color";
 import { debounce, type Debounced } from "./debounce";
 import { resolveConfig, type ResolvedConfig } from "./layout";
 import { brightnessCall, colorCall, colorTempCall, effectCall, toggleCall } from "./payload";
@@ -113,6 +114,10 @@ interface Addressable {
   live?: WledLive;
   isLive: boolean;
   frame?: LiveFrame;
+  /** the last live frame was black (LedFx's DDP may not reach the live view) */
+  dark?: boolean;
+  /** an `xmas.halos` strip drawn on while the music plays although HA reports it off (xmas-halos.ts) */
+  forced?: boolean;
   buf: Float32Array;
   dirty: boolean;
 }
@@ -1774,6 +1779,13 @@ export class HaSalon3dCard extends LitElement {
     if (!this._hass || !this._config) return false;
     let changed = false;
     const states = this.states;
+    // the halo lights LedFx drives (off in HA) are drawn on while the music plays: re-push them when that flips
+    const playing = this.haloPlaying();
+    if (playing !== this.halosPlaying) {
+      this.halosPlaying = playing;
+      if (!playing) this.liveHaloRgb = null;
+      for (const h of this._config.xmas?.halos ?? []) this.seen.delete(h);
+    }
     // fade like the real bulbs: the `fade` the running script action declares (default 0.3 s)
     let fadeMs: number | undefined;
     const fade = () => (fadeMs ??= fadeMsFor(this.actions(), states));
@@ -1789,7 +1801,7 @@ export class HaSalon3dCard extends LitElement {
       const prev = this.seen.get(l.entity);
       if (this.seen.has(l.entity)) this.maybePulse(l.entity, prev, st);
       this.seen.set(l.entity, st);
-      this.scene.updateLight(l.entity, displayColor(st), controlsFor(st).available, this.gammaFor(l.entity), ms);
+      this.scene.updateLight(l.entity, this.haloDisplayFor(l.entity, st), controlsFor(st).available, this.gammaFor(l.entity), ms);
       const p = this.pending.get(l.entity);
       if (p && Date.now() > p.until) this.pending.delete(l.entity);
     }
@@ -1867,9 +1879,11 @@ export class HaSalon3dCard extends LitElement {
       this.addr.set(entity, a);
       this.scene!.setAddressable(entity, segs);
     }
-    const effect = st?.attributes.effect as string | undefined;
-    const on = st?.state === "on";
-    const d = displayColor(st);
+    const d = this.haloDisplayFor(entity, st);
+    // a halo strip LedFx feeds (off in HA) while the music plays: its live frame, else a Christmas chase
+    const forced = d.lit && st?.state !== "on";
+    const effect = forced ? XMAS_STRIP_EFFECT : (st?.attributes.effect as string | undefined);
+    const on = st?.state === "on" || forced;
     const changed = addressableChanged(a, { effect, on, params });
     if (a.live && a.live.url !== liveUrl(params, location.protocol)) {
       a.live.stop();
@@ -1878,6 +1892,7 @@ export class HaSalon3dCard extends LitElement {
     a.params = params;
     a.effect = effect;
     a.fx = resolveEffect(effect);
+    a.forced = forced;
     a.on = on;
     a.level = d.lit ? d.level : 0;
     a.perceived = lightOutput({ lit: d.lit, brightness: d.level * 255, max: 1, gamma: this.gammaFor(entity) }).perceived;
@@ -1900,6 +1915,11 @@ export class HaSalon3dCard extends LitElement {
         live.onFrame = (f) => {
           a.frame = f;
           a.dirty = true;
+          const dark = stripDark(f.rgb, f.count);
+          if (dark !== a.dark) {
+            a.dark = dark;
+            this.syncPulse();
+          }
           this.kickFx();
         };
         live.onStatus = (isLive) => {
@@ -1937,27 +1957,33 @@ export class HaSalon3dCard extends LitElement {
     let animating = false;
     const due = now - this.fxLast >= minDt;
     for (const [entity, a] of this.addr) {
-      const simulate = a.on && !a.isLive && !!a.fx;
+      // a forced halo strip whose live frame is black is simulated instead (the Christmas chase)
+      const live = a.isLive && !(a.forced && a.dark);
+      const simulate = a.on && !live && !!a.fx;
       if (simulate) animating = true;
-      if (a.isLive && a.on) animating = true;
-      if (!due && !(a.dirty && !a.isLive && !simulate)) continue;
+      if (live && a.on) animating = true;
+      if (!due && !(a.dirty && !live && !simulate)) continue;
       if (!a.on) {
         if (a.dirty) {
           a.buf.fill(0);
           this.scene.setPixels(entity, a.buf);
         }
-      } else if (a.isLive && a.frame) {
+      } else if (live && a.frame) {
         if (a.dirty) {
           // live frames are pre-master-brightness (verified: max 255 at bri 110): apply it here
           resample(a.frame.rgb, a.frame.count, a.segs, a.buf);
           for (let i = 0; i < a.buf.length; i++) a.buf[i] *= a.perceived;
           this.scene.setPixels(entity, a.buf);
           // Christmas pulse: the beat from this live frame (pulse.ts), from one strip only
-          if (entity === this.pulseSource) this.scene.setPulseEnergy(this.pulseMeter.push(frameEnergy(a.frame.rgb, a.frame.count), now));
+          if (entity === this.pulseSource) {
+            this.scene.setPulseEnergy(this.pulseMeter.push(frameEnergy(a.frame.rgb, a.frame.count), now));
+            this.trackHaloColor(a.frame, now);
+          }
         }
       } else if (simulate) {
         const t = still ? Math.floor(now / 2000) * 0.5 : now / 1000;
-        renderEffect(a.effect!, { n: a.segs, t, speed: a.params.speed, intensity: a.params.intensity, colors: [a.rgb, [0, 0, 0], [0, 0, 0]], palette: a.params.palette, seed: 7 }, a.buf);
+        const colors: [Rgb, Rgb, Rgb] = a.forced ? [XMAS_COLORS[0], XMAS_COLORS[2], XMAS_COLORS[1]] : [a.rgb, [0, 0, 0], [0, 0, 0]];
+        renderEffect(a.effect!, { n: a.segs, t, speed: a.params.speed, intensity: a.params.intensity, colors, palette: a.forced ? undefined : a.params.palette, seed: 7 }, a.buf);
         const k = a.perceived;
         for (let i = 0; i < a.buf.length; i++) a.buf[i] *= k;
         this.scene.setPixels(entity, a.buf);
@@ -4280,8 +4306,12 @@ export class HaSalon3dCard extends LitElement {
   private syncPulse() {
     const x = this._config?.xmas;
     if (!this.scene || !x) return;
-    const live = [...this.addr].find(([, a]) => a.isLive && a.on)?.[0];
+    const live = [...this.addr].find(([, a]) => a.isLive && a.on && a.dark === false)?.[0];
     if (live !== this.pulseSource) this.pulseMeter = new PulseMeter();
+    if (!live && this.liveHaloRgb) {
+      this.liveHaloRgb = null;
+      this.pushHalos();
+    }
     this.pulseSource = live;
     const mode = pulseMode({
       on: this.xmasActive() && !this._replay && !this.videoDay,
@@ -4315,6 +4345,46 @@ export class HaSalon3dCard extends LitElement {
   }
 
   /** Christmas mode is on (its entity, or 1-30 Dec without one); always off without `xmas:`. */
+  /** the Christmas music plays in Christmas mode: the `xmas.halos` lights LedFx drives are drawn on */
+  private halosPlaying = false;
+  /** the live strip's mean color, for the Hue halos (null: black frames or no live view) */
+  private liveHaloRgb: Rgb | null = null;
+  private haloRgbAt = 0;
+
+  private haloPlaying(): boolean {
+    const x = this._config?.xmas;
+    return !!x?.music && this.states[x.music]?.state === "playing" && this.xmasActive();
+  }
+
+  /** What to draw for a light: its HA state, or an off `xmas.halos` light while the music plays (xmas-halos.ts). */
+  private haloDisplayFor(entity: string, st: HassEntity | undefined): DisplayColor {
+    const halos = this._config?.xmas?.halos ?? [];
+    const index = halos.indexOf(entity);
+    return haloDisplay(displayColor(st), { playing: this.halosPlaying, halo: index >= 0, index, live: this.addr.has(entity) ? null : this.liveHaloRgb });
+  }
+
+  /** The Hue halos take the live strip's mean color, re-tinted at most ~3 times a second and only on a real change. */
+  private trackHaloColor(f: LiveFrame, now: number) {
+    if (!this.halosPlaying || now - this.haloRgbAt < 300) return;
+    this.haloRgbAt = now;
+    const c = frameColor(f.rgb, f.count);
+    const p = this.liveHaloRgb;
+    if (c === p || (c && p && Math.abs(c[0] - p[0]) + Math.abs(c[1] - p[1]) + Math.abs(c[2] - p[2]) < 24)) return;
+    this.liveHaloRgb = c;
+    this.pushHalos();
+  }
+
+  /** Re-draws the (non-strip) halo lights with their current stand-in color. */
+  private pushHalos() {
+    const cfg = this._config;
+    if (!this.scene || !cfg) return;
+    for (const h of cfg.xmas?.halos ?? []) {
+      if (this.addr.has(h) || !cfg.lights.some((l) => l.entity === h)) continue;
+      const st = this.states[h];
+      this.scene.updateLight(h, this.haloDisplayFor(h, st), controlsFor(st).available, this.gammaFor(h), 250);
+    }
+  }
+
   private xmasActive(): boolean {
     const cfg = this._config;
     if (!cfg?.xmas) return false;
