@@ -48,8 +48,29 @@ export function roomToConfig(room: RoomSpec): RawConfig {
     size: [room.size.length, room.size.depth, room.size.height],
     walls,
     ...(room.opens ? { opens: { ...room.opens } } : {}),
-    ...(room.floor ? { floor: room.floor.style === "parquet" || (!room.floor.color && !room.floor.tile) ? room.floor.style : { ...room.floor } } : {}),
-    furniture: room.furniture.map((f) => ({ name: f.name, finish: f.finish, ...(f.color ? { color: f.color } : {}), ...(f.shadow ? { shadow: f.shadow } : {}), boxes: f.boxes })),
+    ...(room.floor
+      ? {
+          floor: room.floor.style === "parquet" || (!room.floor.color && !room.floor.tile && !room.floor.grout) ? room.floor.style : { ...room.floor },
+        }
+      : {}),
+    ...(room.curtains === false ? { curtains: false } : {}),
+    ...(room.light ? { light: room.light } : {}),
+    ...(room.wallColor ? { wall_color: room.wallColor } : {}),
+    ...(room.doorColor ? { door_color: room.doorColor } : {}),
+    ...(room.cutHeight !== undefined ? { cut_height: room.cutHeight } : {}),
+    ...(room.elements ? { elements: room.elements } : {}),
+    ...(room.elementFiles ? { element_files: room.elementFiles } : {}),
+    furniture: room.furniture.map(
+      (f) =>
+        f.source ?? {
+          name: f.name,
+          finish: f.finish,
+          ...(f.color ? { color: f.color } : {}),
+          ...(f.shadow ? { shadow: f.shadow } : {}),
+          ...(f.wall ? { wall: f.wall } : {}),
+          boxes: f.boxes,
+        },
+    ),
   };
   const { target, dirWide, dirTall, radius } = room.camera;
   if (!same(room.camera, defaultCamera(room.size.length, room.size.depth))) out.camera = { target, wide: dirWide, tall: dirTall, radius };

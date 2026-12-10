@@ -27,7 +27,8 @@ import { resolveViewMode, type ViewMode } from "./top-view";
 import { resolveAlerts, resolveRainSensor } from "./rain-alert";
 import { resolvePower } from "./power";
 import type { RoomSpec } from "./room";
-import { insideRoom, resolveRoom } from "./room-config";
+import { insideRoom, resolveRoom, roomElement } from "./room-config";
+import { fixtureFrame, resolveParts } from "./elements";
 import type { CardConfig, LightConfig, LightKind, RoomPosition } from "./types";
 
 export const LIGHT_KINDS: readonly LightKind[] = ["sconce", "ceiling", "strip", "bar", "cube", "ufo", "pedestal", "bulb", "beam", "pendant"];
@@ -151,6 +152,12 @@ export function resolveConfig(config: CardConfig): ResolvedConfig {
     if (tap) out.tap_action = tap;
     const power = resolvePower(l.power, `lights[${i}]`);
     if (power) out.power = power;
+    if (l.fixture !== undefined) {
+      if (typeof l.fixture !== "string" || !l.fixture) throw new Error(`lights[${i}].fixture must be the name of an element (its look)`);
+      out.fixture = l.fixture;
+      const def = roomElement(room, l.fixture, `lights[${i}].fixture`);
+      if (def) out.fixtureParts = resolveParts(def.parts, fixtureFrame(out.position, room.size.height), def.color, `lights[${i}].fixture (${l.fixture})`);
+    }
     return out;
   });
   const h = config.height ?? DEFAULT_HEIGHT;

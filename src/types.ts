@@ -70,6 +70,10 @@ export interface LightConfig {
   tap_action?: import("./menu-config").TapAction;
   /** its power sensor (sensor.*, W or kW): watts in its panel and, with Vista › Mostrar › Consumo, in the room */
   power?: string;
+  /** an element drawn as the lamp instead of the kind's look (parts with glow: true are its shade) */
+  fixture?: string;
+  /** the fixture's parts in the room (resolved from `fixture`) */
+  fixtureParts?: import("./elements").ResolvedPart[];
 }
 
 export interface CardConfig {

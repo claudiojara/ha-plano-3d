@@ -2,6 +2,7 @@
  * custom:ha-plano-3d-card — 3D living + dining room with live lights.
  * Uses only the `hass` object Lovelace passes in (hass.states / hass.callService); no tokens.
  */
+import { elementFileLoaded, loadElementFile } from "./elements";
 import { frameEnergy, PulseMeter, pulseMode } from "./pulse";
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { live } from "lit/directives/live.js";
@@ -482,7 +483,22 @@ export class HaSalon3dCard extends LitElement {
   setConfig(config: CardConfig) {
     if (this.videoDay) return; // the video mode draws its file's config
     this.applyConfig(resolveConfig(config), config.height !== undefined); // throws -> HA shows an error card
+    this.rawConfig = config;
+    // own element files (room.element_files): fetched once per page; the room is rebuilt when they arrive
+    for (const url of this._config?.room.elementFiles ?? []) {
+      if (elementFileLoaded(url)) continue;
+      void loadElementFile(url).then(() => {
+        if (this.rawConfig !== config) return;
+        try {
+          this.applyConfig(resolveConfig(config), config.height !== undefined);
+        } catch (e) {
+          console.warn("ha-plano-3d:", (e as Error).message);
+        }
+      });
+    }
   }
+  /** the last YAML (to re-apply when an element file arrives) */
+  private rawConfig?: CardConfig;
 
   /** A resolved config (from setConfig, or a day file's in the video mode) applied. */
   private applyConfig(resolved: ResolvedConfig, heightSet: boolean) {

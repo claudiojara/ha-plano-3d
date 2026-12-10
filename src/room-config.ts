@@ -5,6 +5,8 @@
  */
 import type { Box, Finish, FloorSpec, FurnitureItem, FurnitureShadow, Opening, PrinterSpot, RoomSpec, TvSpot, WallName } from "./room";
 import type { ShelfCell } from "./shelf";
+import { CATALOG } from "./catalog";
+import { checkElement, elementFileLoaded, findElement, frameOf, placeElement, resolveParts, type ElementDef } from "./elements";
 import type { LiveEvent } from "./live-mode";
 import type { RoomPosition } from "./types";
 import type { ViewPreset } from "./views";
@@ -154,11 +156,63 @@ export function resolveRoom(cfg: unknown): RoomSpec {
     room.opens = opens;
   }
 
-  // furniture: [{ name, finish, boxes: [[x0, x1, y0, y1, z0, z1], ...] }]
+  // own elements: elements: { name: { size, parts } } and element_files: [/local/…json] (loaded by the card)
+  const inline: Record<string, ElementDef> = {};
+  if (cfg.elements !== undefined) {
+    if (!obj(cfg.elements)) throw new Error(`${where("elements")} must be a mapping of element names to { size: [width, depth, height], parts: [...] }`);
+    for (const [name, def] of Object.entries(cfg.elements)) inline[name] = checkElement(def, where(`elements.${name}`));
+    room.elements = cfg.elements;
+  }
+  const files: string[] = [];
+  if (cfg.element_files !== undefined) {
+    const ok = (u: unknown) => typeof u === "string" && /^\/[^/\\\s][^\\\s]*\.json(\?[^\s]*)?$/.test(u);
+    if (!Array.isArray(cfg.element_files) || !cfg.element_files.every(ok)) {
+      throw new Error(`${where("element_files")} must be a list of JSON files on this Home Assistant starting with / (e.g. /local/plano-3d/elementos.json)`);
+    }
+    files.push(...(cfg.element_files as string[]));
+    room.elementFiles = [...files];
+  }
+  if (cfg.curtains !== undefined) {
+    if (typeof cfg.curtains !== "boolean") throw new Error(`${where("curtains")} must be true or false (fixed curtains at the east and west windows)`);
+    if (!cfg.curtains) room.curtains = false;
+  }
+  if (cfg.light !== undefined) {
+    if (cfg.light !== "lamps" && cfg.light !== "bright") throw new Error(`${where("light")} must be lamps (default: a dim fill, the lamps light the room) or bright (an even, warm daylight)`);
+    room.light = cfg.light;
+  }
+  if (cfg.wall_color !== undefined) {
+    const c = hexColor(cfg.wall_color);
+    if (!c) throw new Error(`${where("wall_color")} must be a colour like "#f1e7d4"`);
+    room.wallColor = c;
+  }
+  if (cfg.door_color !== undefined) {
+    const c = hexColor(cfg.door_color);
+    if (!c) throw new Error(`${where("door_color")} must be a colour like "#b5652a"`);
+    room.doorColor = c;
+  }
+  if (cfg.cut_height !== undefined) {
+    if (!num(cfg.cut_height) || cfg.cut_height < 0.05 || cfg.cut_height > 1.2) throw new Error(`${where("cut_height")} must be how high the walls stay solid when they fade, in metres (0.05..1.2)`);
+    room.cutHeight = cfg.cut_height;
+  }
+
+  // furniture: [{ name, finish, boxes: [[x0, x1, y0, y1, z0, z1], ...] }], or an element placed, or own parts
   if (cfg.furniture !== undefined) {
     if (!Array.isArray(cfg.furniture)) throw new Error(`${where("furniture")} must be a list of { name, finish, boxes }`);
-    room.furniture = cfg.furniture.map((f, i): FurnitureItem => {
+    const items: FurnitureItem[] = [];
+    cfg.furniture.forEach((f, i) => {
       const at = where(`furniture[${i}]`);
+      if (obj(f) && (f.element !== undefined || f.parts !== undefined)) {
+        const item = resolvePiece(f, at, inline, files, room);
+        if (item) items.push(item);
+        else room.pending = true;
+        return;
+      }
+      items.push(resolveBoxes(f, i, at));
+    });
+    room.furniture = items;
+  }
+  function resolveBoxes(f: unknown, i: number, at: string): FurnitureItem {
+    {
       if (!obj(f)) throw new Error(`${at} must be { name, finish, boxes }`);
       const finish = (f.finish ?? "wood") as Finish;
       if (!FINISHES.includes(finish)) throw new Error(`${at}.finish must be one of ${FINISHES.join(", ")}`);
@@ -183,8 +237,9 @@ export function resolveRoom(cfg: unknown): RoomSpec {
         boxes: checked,
         ...(f.shadow ? { shadow: f.shadow as FurnitureShadow } : {}),
         ...(color ? { color } : {}),
+        ...(f.wall !== undefined ? { wall: wallOf(f.wall, at) } : {}),
       };
-    });
+    }
   }
 
   // floor: parquet (default) | tiles | { style: tiles, color, tile }
@@ -270,13 +325,98 @@ export function resolveRoom(cfg: unknown): RoomSpec {
   return room;
 }
 
+/** An element the room can use (its own, its files', the catalog's); undefined while its file loads. Throws if unknown. */
+export function roomElement(room: RoomSpec, name: string, at: string): ElementDef | undefined {
+  const inline: Record<string, ElementDef> = {};
+  for (const [k, def] of Object.entries(room.elements ?? {})) inline[k] = checkElement(def, `room.elements.${k}`);
+  const files = room.elementFiles ?? [];
+  const def = findElement(name, inline, files, CATALOG);
+  if (!def && !files.some((u) => !elementFileLoaded(u))) throw new Error(`${at}: there is no element "${name}" (not in room.elements, the element files or the catalog)`);
+  return def;
+}
+
+function wallOf(v: unknown, at: string): WallName {
+  if (!WALL_NAMES.includes(v as WallName)) throw new Error(`${at}.wall must be north, south, east or west (the wall it hangs on: it fades with it)`);
+  return v as WallName;
+}
+
+/**
+ * A piece made of parts: `{ element, at, size?, facing?, color?, z? }` (an own element or one of the catalog) or
+ * `{ parts: [...] }` (own parts; in room coordinates, or in a frame with at/size/facing). Undefined while its
+ * element's file is still loading.
+ */
+function resolvePiece(f: Record<string, unknown>, at: string, inline: Record<string, ElementDef>, files: string[], room: RoomSpec): FurnitureItem | undefined {
+  const { length, depth, height } = room.size;
+  let parts, bounds: Box;
+  let name = typeof f.name === "string" && f.name ? f.name : "";
+  if (f.element !== undefined) {
+    if (typeof f.element !== "string") throw new Error(`${at}.element must be the name of an element`);
+    const def = findElement(f.element, inline, files, CATALOG);
+    if (!def) {
+      if (files.some((u) => !elementFileLoaded(u))) return undefined;
+      throw new Error(`${at}: there is no element "${f.element}" (not in room.elements, the element files or the catalog)`);
+    }
+    ({ parts, bounds } = placeElement(def, f, at));
+    name ||= def.name ?? f.element;
+  } else {
+    if (!Array.isArray(f.parts) || !f.parts.length || !f.parts.every(obj)) throw new Error(`${at}.parts must be a list of parts ({ box: [...] }, { cylinder: {...} }, …)`);
+    let color: string | undefined;
+    if (f.color !== undefined) {
+      color = hexColor(f.color);
+      if (!color) throw new Error(`${at}.color must be a colour like "#1f9e9a"`);
+    }
+    if (f.at !== undefined) {
+      if (f.size === undefined) throw new Error(`${at}: own parts placed with at also need size: [width, depth, height]`);
+      ({ parts, bounds } = placeElement(
+        {
+          size: f.size as [number, number, number],
+          parts: f.parts as Record<string, unknown>[],
+          ...(color ? { color } : {}),
+        },
+        f,
+        at,
+      ));
+    } else {
+      parts = resolveParts(
+        f.parts as Record<string, unknown>[],
+        frameOf(0, length, 0, depth, 0, "S", {
+          W: length,
+          D: depth,
+          H: height,
+        }),
+        color,
+        at,
+      );
+      const xs = parts.flatMap((p) => [p.box?.[0] ?? p.at[0], p.box?.[1] ?? p.at[0]]);
+      const ys = parts.flatMap((p) => [p.box?.[2] ?? p.at[1], p.box?.[3] ?? p.at[1]]);
+      const zs = parts.flatMap((p) => [p.box?.[4] ?? p.at[2], p.box?.[5] ?? p.at[2]]);
+      bounds = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
+    }
+  }
+  if (bounds[0] < -0.5 || bounds[1] > length + 0.5 || bounds[2] < -0.5 || bounds[3] > depth + 0.5 || bounds[4] < -0.01 || bounds[5] > height + 0.01) {
+    throw new Error(`${at} is outside the room (${length} × ${depth} × ${height} m)`);
+  }
+  if (f.shadow !== undefined && f.shadow !== "whole" && f.shadow !== "cluster") throw new Error(`${at}.shadow must be whole or cluster`);
+  // its solid boxes stand for it wherever the room needs boxes (pets walking around, contact shadows, devices on it)
+  const boxes = parts.filter((p) => p.kind === "box" && !p.opacity && p.box).map((p) => p.box!);
+  return {
+    name: name || "mueble",
+    finish: "wood",
+    boxes: boxes.length ? boxes : [[bounds[0], bounds[1], bounds[2], bounds[3], bounds[4], bounds[4]]],
+    parts,
+    ...(f.shadow ? { shadow: f.shadow as FurnitureShadow } : {}),
+    ...(f.wall !== undefined ? { wall: wallOf(f.wall, at) } : {}),
+    source: f,
+  };
+}
+
 /** `floor: parquet | tiles` or `{ style, color, tile }` (colour and tile side only for tiles). */
 function resolveFloor(v: unknown): FloorSpec {
-  const msg = 'room.floor must be parquet, tiles or { style: tiles, color: "#d8bf98", tile: 0.45 } (tile side in metres, 0.1..1.5)';
+  const msg = 'room.floor must be parquet, tiles or { style: tiles, color: "#d8bf98", tile: 0.45, grout: "#c99f68" } (tile side in metres, 0.1..1.5)';
   const raw = obj(v) ? v : { style: v };
   if (raw.style !== "parquet" && raw.style !== "tiles") throw new Error(msg);
   if (raw.style === "parquet") {
-    if (raw.color !== undefined || raw.tile !== undefined) throw new Error(`${msg}; parquet takes no colour or tile`);
+    if (raw.color !== undefined || raw.tile !== undefined || raw.grout !== undefined) throw new Error(`${msg}; parquet takes no colour or tile`);
     return { style: "parquet" };
   }
   const floor: FloorSpec = { style: "tiles" };
@@ -288,6 +428,11 @@ function resolveFloor(v: unknown): FloorSpec {
   if (raw.tile !== undefined) {
     if (!num(raw.tile) || raw.tile < 0.1 || raw.tile > 1.5) throw new Error(msg);
     floor.tile = raw.tile;
+  }
+  if (raw.grout !== undefined) {
+    const c = hexColor(raw.grout);
+    if (!c) throw new Error(msg);
+    floor.grout = c;
   }
   return floor;
 }

@@ -417,7 +417,7 @@ room:
     south: [{ from: 0.3, to: 1.2, type: door }]
     east: [{ from: 1.0, to: 2.8, type: window, bottom: 0.9, top: 2.1 }]   # door, passage, window, glass
   opens: { window: slide }               # opcional; cómo se abren sus ventanas y puertas: swing (batiente, por defecto) | slide (corredera)
-  floor: tiles                           # opcional; parquet (por defecto) | tiles | { style: tiles, color: "#d8bf98", tile: 0.45 }
+  floor: tiles                           # opcional; parquet (por defecto) | tiles | { style: tiles, color: "#d8bf98", tile: 0.45, grout: "#c99f68" }
   furniture:                             # cajas [x0, x1, y0, y1, z0, z1]
     - { name: sofá, finish: sofa, shadow: whole, boxes: [[1.2, 3.4, 3.0, 3.8, 0, 0.42], [1.2, 3.4, 3.6, 3.8, 0.42, 0.85]] }
     - { name: sillón, finish: sofa, color: "#1f9e9a", box: [0.2, 1.0, 0.4, 1.2, 0, 0.8] }   # color: opcional, reemplaza el de la terminación
@@ -484,6 +484,78 @@ librero y sin `photos` los cuadros quedan negros. La sala de ejemplo los tiene t
 [`docs/examples/example-home.yaml`](docs/examples/example-home.yaml). Cambiar `room:` reconstruye la escena. En el harness,
 `?room=generic` muestra la sala genérica con tres luces de ejemplo; sin `?room=` (o con `?room=example`, un alias
 que solo existe en el harness) se ve la config de ejemplo.
+
+## Elementos propios
+
+Un mueble o una lámpara también se puede armar con **partes** (cajas, cilindros, esferas, aros, pantallas con
+aletas, imágenes y relojes), cada una con su color, y guardarse como un **elemento** con nombre para ponerlo cuantas
+veces se quiera. Hay tres lugares de donde salen los elementos, en este orden:
+
+1. `room.elements`: escritos en la misma tarjeta.
+2. `room.element_files`: archivos JSON de este Home Assistant (`/local/…json`, es decir `/config/www/…`), que la
+   tarjeta carga una vez por página. Conviene versionar la ruta (`elementos.json?v=3`) para que el navegador no use
+   una copia vieja.
+3. El **catálogo** de la tarjeta ([`catalog/`](catalog/README.md)): muebles (sofá, sillón, silla, mesa de comedor,
+   escritorio, ropero, mueble de TV, alfombra, repisas, vitrina, silla colgante…) y lámparas (`lampara_barril`,
+   `lampara_globo`), listos para usar.
+
+```yaml
+room:
+  size: [9, 3, 2.5]
+  element_files: [/local/plano-3d/mi-casa/elementos.json]
+  elements:
+    banqueta:
+      size: [0.4, 0.4, 0.5]                # ancho (a lo largo de su frente), fondo, alto
+      color: "#8a5a32"                     # su color ($color)
+      parts:
+        - { box: [0, W, 0, D, "H-0.04", H], color: $color }          # [w0, w1, d0, d1, z0, z1]
+        - { box: [0.02, 0.06, 0.02, 0.06, 0, "H-0.04"], color: "#222222" }
+  furniture:
+    - { element: sillon, at: [3.7, 0.45], facing: S, color: "#1f9e9a", shadow: whole }   # del catálogo
+    - { element: banqueta, at: [1, 2], facing: E, size: [0.5, 0.4, 0.45] }              # más ancha: las partes se estiran
+    - { name: cuadro, wall: south, at: [4.5, 2.985], size: [0.55, 0.03, 2.4], facing: N,  # partes sueltas, colgadas del muro sur
+        parts: [{ box: [0, W, 0, 0.016, 1.2, 2], color: "#b8902f" }, { image: { src: /local/paisaje.png, rect: [0.025, 0.525, 1.225, 1.975], d: 0.018 } }] }
+lights:
+  - { entity: light.colgante, position: [4.6, 1.5, 2.25], kind: pendant, fixture: lampara_barril }
+```
+
+- **Marco de un elemento**: `w` a lo ancho de su frente (0..W), `d` desde su espalda hacia el frente (0..D), `z` hacia
+  arriba desde el piso (0..H). `at: [x, y]` es el centro de su huella, `facing` hacia dónde mira su frente (N, S, E, W;
+  también O), `size` lo agranda o achica (por defecto el suyo), `z` lo sube (p. ej. una TV en la pared) y `color`
+  cambia `$color`. Cualquier número puede ser una pequeña expresión del tamaño: `"W-0.2"`, `"D/2"`, `"H*0.5+0.02"`.
+- **Colores**: `"#rrggbb"`, `$color` (el de la pieza) o un tono de él (`"$color*0.9"`, más oscuro; `*1.1`, más claro).
+  `opacity: 0.45` (vidrio, agua), `wireframe: true` (una malla de alambre).
+- **Partes**: `box: [w0, w1, d0, d1, z0, z1]`; `cylinder: { from: [w, d, z], to: [w, d, z], radius }` o
+  `{ at, height, radius }` (también `radius_top` / `radius_bottom`, `open: true` para un tubo, `segments`);
+  `sphere: { at, radius, scale: [w, d, z] }`; `torus: { at, radius, tube, axis: z | w | d }`;
+  `shade: { at, height, width, profile: barrel | globe, fins, twist }` (una pantalla de papel con aletas que giran);
+  `image: { src: /local/….png, rect: [w0, w1, z0, z1], d }` (mira hacia el frente) y `clock: { at, radius }` (un reloj
+  que marca la hora).
+- Un mueble sin `element` puede traer sus propias `parts`: con `at` y `size` se ubican como un elemento; sin `at`,
+  en coordenadas de la habitación.
+- `wall: north | south | east | west`: el mueble cuelga de ese muro y **se desvanece con él** (cuadros, relojes,
+  repisas): no queda flotando cuando la cámara mira a través del muro.
+- **Lámparas** (`lights[].fixture`): el elemento se dibuja centrado en la lámpara (`position`); en sus expresiones
+  `CEIL` es lo que falta hasta el techo y `FLOOR` lo que hay hasta el piso (un cordón hasta `"CEIL-0.03"`, una base
+  en `"0.0125-FLOOR"`). Las partes con `glow: true` son su pantalla: toman el color de la luz.
+- Las cajas sólidas de un mueble hecho de partes son las que usan las mascotas, las sombras de contacto y los
+  dispositivos para saber dónde está.
+
+Para que una casa se vea como un dibujo luminoso, `room` también acepta:
+
+```yaml
+room:
+  light: bright              # lamps (por defecto: penumbra, mandan las lámparas) | bright (luz pareja y cálida de día, azul de noche, y sol)
+  wall_color: "#f1e7d4"
+  door_color: "#b5652a"
+  cut_height: 0.45           # hasta dónde quedan sólidos los muros cuando se desvanecen (por defecto 0,16 m)
+  curtains: false            # sin las cortinas fijas de las ventanas este y oeste
+  floor: { style: tiles, color: "#e2bf8c", tile: 0.6, grout: "#c99f68" }   # grout: el color de las juntas
+```
+
+Con `light: bright` la escena se dibuja sin mapeo tonal (los colores salen tal cual) y los vidrios de las ventanas
+se ven como un cielo pálido de día y azul profundo de noche. Y `xmas: false` / `seasonal: false` (en la tarjeta)
+apagan la Navidad y la decoración de temporada.
 
 ## Tiras direccionables (WLED) y sensores de presencia
 

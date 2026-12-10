@@ -16,7 +16,9 @@ import {
   NearestFilter,
   Color,
   CylinderGeometry,
+  DirectionalLight,
   DoubleSide,
+  FrontSide,
   Group,
   HemisphereLight,
   InstancedMesh,
@@ -29,6 +31,7 @@ import {
   MeshLambertMaterial,
   MeshStandardMaterial,
   NeutralToneMapping,
+  NoToneMapping,
   Object3D,
   PerspectiveCamera,
   PlaneGeometry,
@@ -82,6 +85,8 @@ import { lightDecals, type WallName } from "./wall-light";
 
 type Surface = WallName | "ceiling";
 import { contactShadows, faceShade, lampShadows } from "./shading";
+import { clockGeometry, clockTexture, drawClock, imageGeometry, paint, partGeometry } from "./part-geometry";
+import type { ResolvedPart } from "./elements";
 import { seeded } from "./rain-glass";
 import { byLuminance, lightOutput, outputFromPerceived, type LightOutput } from "./brightness";
 import { desaturate, type DisplayColor } from "./color";
@@ -214,7 +219,7 @@ function floorTexture(): Texture {
 export const TILES_PER_TEXTURE = 4;
 
 /** Square ceramic tiles of `color` with light grout lines and a slight tone variation per tile. */
-function tileTexture(color: string): Texture {
+function tileTexture(color: string, grout?: string): Texture {
   const S = 512;
   const B = S / TILES_PER_TEXTURE;
   const c = document.createElement("canvas");
@@ -232,16 +237,25 @@ function tileTexture(color: string): Texture {
       g.fillRect(tx * B + B * 0.15, ty * B + B * 0.1, B * 0.5, B * 0.35);
     }
   }
-  // grout: lighter than the tile, darker at its edge
-  g.fillStyle = "rgba(235,228,214,0.9)";
-  for (let k = 0; k < TILES_PER_TEXTURE; k++) {
-    g.fillRect(k * B, 0, 3, S);
-    g.fillRect(0, k * B, S, 3);
-  }
-  g.fillStyle = "rgba(60,45,30,0.25)";
-  for (let k = 0; k < TILES_PER_TEXTURE; k++) {
-    g.fillRect(k * B + 3, 0, 1, S);
-    g.fillRect(0, k * B + 3, S, 1);
+  if (grout) {
+    // thin joints of their own colour
+    g.fillStyle = grout;
+    for (let k = 0; k < TILES_PER_TEXTURE; k++) {
+      g.fillRect(k * B, 0, 2, S);
+      g.fillRect(0, k * B, S, 2);
+    }
+  } else {
+    // grout: lighter than the tile, darker at its edge
+    g.fillStyle = "rgba(235,228,214,0.9)";
+    for (let k = 0; k < TILES_PER_TEXTURE; k++) {
+      g.fillRect(k * B, 0, 3, S);
+      g.fillRect(0, k * B, S, 3);
+    }
+    g.fillStyle = "rgba(60,45,30,0.25)";
+    for (let k = 0; k < TILES_PER_TEXTURE; k++) {
+      g.fillRect(k * B + 3, 0, 1, S);
+      g.fillRect(0, k * B + 3, S, 1);
+    }
   }
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
@@ -604,6 +618,34 @@ export class SalonScene {
 
   /** merged furniture meshes, for "Ubicar" taps that land on a table or a shelf */
   private furnitureMeshes: Mesh[] = [];
+  /** pieces hung on a wall (`wall:`): their meshes and materials join the wall's fade once the walls exist */
+  private wallPieces: { wall: WallName; meshes: Mesh[] }[] = [];
+  /** live clocks (clock parts): redrawn every half minute */
+  private clocks: CanvasTexture[] = [];
+  private clockTimer?: ReturnType<typeof setInterval>;
+  /** the bright light's sun (room.light: bright) */
+  private sunLight?: DirectionalLight;
+  private readonly bright: boolean;
+  /** window glass materials (the bright light tints them by day and by night) */
+  private glassMats: MeshStandardMaterial[] = [];
+
+  /**
+   * `room.light: bright`: an even, warm hemisphere light (strong by day, a dim blue by night), a sun by day and
+   * pale sky-blue window glass (dark blue at night), like a bright illustration; the lamps add their glow on top.
+   */
+  private applyBright() {
+    const night = !this.day;
+    this.hemi.intensity = night ? 0.55 : 1.6;
+    this.hemi.color.set(night ? 0x9fb0d8 : 0xfff6e8);
+    this.hemi.groundColor.set(0x6b5640);
+    if (this.sunLight) this.sunLight.intensity = night ? 0 : 0.9;
+    // like a sheet of tinted glass drawn without light: the same pale sky by day, deep blue at night
+    for (const m of this.glassMats) {
+      m.color.set(0x000000);
+      m.emissive.set(night ? 0x22324a : 0xcfe3ef);
+    }
+    this.requestRender();
+  }
   /** the room this scene draws, its size and the room -> world mapping */
   readonly room: RoomSpec;
   private readonly L: number;
@@ -616,7 +658,7 @@ export class SalonScene {
 
   constructor(container: HTMLElement, room: RoomSpec, opts: { preserveDrawingBuffer?: boolean } = {}) {
     this.room = room;
-    this.floorTex = room.floor?.style === "tiles" ? tileTexture(room.floor.color ?? TILE_DEFAULTS.color) : floorTexture();
+    this.floorTex = room.floor?.style === "tiles" ? tileTexture(room.floor.color ?? TILE_DEFAULTS.color, room.floor.grout) : floorTexture();
     this.L = room.size.length;
     this.D = room.size.depth;
     this.H = room.size.height;
@@ -630,8 +672,9 @@ export class SalonScene {
     this.renderer = new WebGLRenderer({ antialias: !coarse, alpha: true, powerPreference: "default", preserveDrawingBuffer: !!opts.preserveDrawingBuffer });
     this.basePixelRatio = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
     this.renderer.setPixelRatio(this.basePixelRatio);
-    this.renderer.toneMapping = NeutralToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    // a bright room is drawn plain (no tone mapping): its colours come out as written, like a drawing
+    this.renderer.toneMapping = room.light === "bright" ? NoToneMapping : NeutralToneMapping;
+    this.renderer.toneMappingExposure = room.light === "bright" ? 1 : 1.05;
     this.renderer.shadowMap.enabled = false; // no shadow maps: glows and light pools fake the look cheaply
     this.canvas = this.renderer.domElement;
     this.canvas.style.display = "block";
@@ -684,7 +727,14 @@ export class SalonScene {
     // neutral-cool sky, warm ground: unlit rooms stay legible without a blue cast
     this.hemi = new HemisphereLight(SKY, GROUND, 0.6);
     this.scene.add(this.hemi);
+    this.bright = room.light === "bright";
+    if (this.bright) {
+      this.sunLight = new DirectionalLight(0xffffff, 0.9);
+      this.sunLight.position.set(-4, 8, -6);
+      this.scene.add(this.sunLight);
+    }
     this.buildRoom();
+    if (this.bright) this.applyBright();
     this.devices = new DeviceLayer(this.scene, room, this.w, this.glowTex, this.openingParts);
     this.setWallLight(true);
 
@@ -1324,6 +1374,7 @@ export class SalonScene {
   setDay(day: boolean) {
     if (day === this.day) return;
     this.day = day;
+    if (this.bright) this.applyBright();
     for (const fx of this.ambience.values()) fx.setDay?.(day);
     this.requestRender();
   }
@@ -2085,6 +2136,7 @@ export class SalonScene {
   /** Night: dim ambient so the real lights pop. */
   /** Fill (hemisphere) light: dim at night so the real lights pop, brighter by day, cool when the room is dark (see daylight.ts). */
   setFill(intensity: number, cool = 0) {
+    if (this.bright) return this.applyBright(); // an even light: day or night, not how many lamps are on
     this.hemi.intensity = intensity;
     this.hemi.color.copy(SKY).lerp(SKY_COOL, cool);
     this.hemi.groundColor.copy(GROUND).lerp(GROUND_COOL, cool);
@@ -2540,6 +2592,8 @@ export class SalonScene {
     disposeTree(this.scene);
     this.glowTex.dispose();
     this.floorTex.dispose();
+    clearInterval(this.clockTimer);
+    this.clocks.forEach((t) => t.dispose());
     this.zoneTex.dispose();
     this.aoTex.dispose();
     this.renderer.dispose();
@@ -3019,7 +3073,10 @@ export class SalonScene {
     const floor = new Mesh(
       new BoxGeometry(this.L + 2 * T, 0.06, this.D + 2 * T),
       // smoother finish: point lights leave cheap specular highlights on the parquet
-      new MeshStandardMaterial({ map: this.floorTex, roughness: 0.5 }),
+      new MeshStandardMaterial({
+        map: this.floorTex,
+        roughness: this.bright ? 1 : 0.5,
+      }),
     );
     // tiles keep their real size (the parquet keeps its old fixed repeat)
     const tile = this.room.floor?.style === "tiles" ? (this.room.floor.tile ?? TILE_DEFAULTS.tile) * TILES_PER_TEXTURE : 0;
@@ -3038,6 +3095,7 @@ export class SalonScene {
     // the printer's bed, toolhead and X beam move during the printer show: built as their own meshes
     const moving = (name: string, i: number) => name === "cama impresora" || name === "cabezal impresora" || (name === "pórtico impresora" && i === 3);
     for (const f of this.room.furniture) {
+      if (f.parts) continue; // drawn from its parts (buildPieces)
       const key = f.finish + (f.color ?? "");
       const group = byFinish.get(key) ?? { finish: f.finish, color: f.color, geos: [] };
       f.boxes.forEach((b, i) => !moving(f.name, i) && group.geos.push(boxGeo(b, this.w)));
@@ -3076,6 +3134,8 @@ export class SalonScene {
       geos.forEach((g) => g.dispose());
     }
 
+    this.buildPieces();
+
     // fake contact shadows: one merged mesh of soft dark quads under the furniture
     const quads = contactShadows(this.room.furniture).map((q) => {
       const g = new PlaneGeometry(q.x1 - q.x0, q.y1 - q.y0);
@@ -3084,11 +3144,22 @@ export class SalonScene {
       g.translate(c.x, c.y, c.z);
       return g;
     });
-    const ao = new Mesh(mergeGeometries(quads), new MeshBasicMaterial({ color: 0x000000, alphaMap: this.aoTex, transparent: true, opacity: 0.6, depthWrite: false }));
-    quads.forEach((g) => g.dispose());
-    ao.renderOrder = 0;
-    ao.userData.blueprint = "hide"; // a drawing has no shadows
-    this.scene.add(ao);
+    if (quads.length) {
+      const ao = new Mesh(
+        mergeGeometries(quads),
+        new MeshBasicMaterial({
+          color: 0x000000,
+          alphaMap: this.aoTex,
+          transparent: true,
+          opacity: 0.6,
+          depthWrite: false,
+        }),
+      );
+      quads.forEach((g) => g.dispose());
+      ao.renderOrder = 0;
+      ao.userData.blueprint = "hide"; // a drawing has no shadows
+      this.scene.add(ao);
+    }
 
     // photos on the front of each canvas (they stay black if HA can't serve them)
     const canvases = this.room.furniture.find((f) => f.name === "cuadros")?.boxes ?? [];
@@ -3129,6 +3200,16 @@ export class SalonScene {
     this.addWall("south", this.room.walls.south, this.L, (u, v) => this.w(u, this.D + T / 2, v), "x", new Vector3(0, 0, 1), this.D / 2);
     this.addWall("east", this.room.walls.east, this.D, (u, v) => this.w(this.L + T / 2, u, v), "y", new Vector3(1, 0, 0), this.L / 2);
     this.addWall("west", this.room.walls.west, this.D, (u, v) => this.w(-T / 2, u, v), "y", new Vector3(-1, 0, 0), -this.L / 2);
+    // pieces hung on a wall fade and hide with it
+    for (const { wall, meshes } of this.wallPieces) {
+      const rig = this.walls.find((r) => r.name === wall);
+      if (!rig) continue;
+      rig.meshes = [...(rig.meshes ?? []), ...meshes];
+      for (const m of meshes) {
+        const mat = m.material as MeshStandardMaterial;
+        rig.mats.push({ m: mat, base: mat.opacity });
+      }
+    }
 
     // ceiling: seen from inside only; fades away completely when the camera is above it (cutaway)
     const ceilMat = new MeshStandardMaterial({ color: 0xe9e4dc, roughness: 0.95 });
@@ -3139,17 +3220,115 @@ export class SalonScene {
     this.walls.push({ name: "ceiling", normal: new Vector3(0, 1, 0), plane: this.H, axis: "y", mats: [{ m: ceilMat, base: 1 }], fade: 1, outsideFade: 0, meshes: [ceiling] });
 
     // low stubs that stay solid when a wall fades, like the isometric map
-    const stubMat = new MeshStandardMaterial({ color: 0xc9c2b8, roughness: 0.95 });
+    const stubMat = new MeshStandardMaterial({
+      color: this.room.wallColor ?? 0xc9c2b8,
+      roughness: 0.95,
+    });
+    const cut = this.room.cutHeight ?? 0.16;
     // stubs stand proud of the wall face (P) so they never share a plane with it (z-fighting)
     const P = 0.006;
-    const stubs = [
-      boxGeo([-T, this.L + T, -T, P, 0, 0.16], this.w),
-      boxGeo([-T, this.L + T, this.D - P, this.D + T, 0, 0.16], this.w),
-      boxGeo([-T, P, P, this.D - P, 0, 0.16], this.w),
-      boxGeo([this.L - P, this.L + T, P, this.D - P, 0, 0.16], this.w),
-    ];
+    const stubs = [boxGeo([-T, this.L + T, -T, P, 0, cut], this.w), boxGeo([-T, this.L + T, this.D - P, this.D + T, 0, cut], this.w), boxGeo([-T, P, P, this.D - P, 0, cut], this.w), boxGeo([this.L - P, this.L + T, P, this.D - P, 0, cut], this.w)];
     this.scene.add(this.surface(new Mesh(mergeGeometries(stubs), stubMat)));
     stubs.forEach((g) => g.dispose());
+  }
+
+  /**
+   * Pieces made of parts (elements): the solid parts of all of them merged into a few meshes (per transparency,
+   * wireframe and flat/smooth), each part's colour baked in its vertices; pictures and clocks on their own. A piece
+   * hung on a wall gets meshes of its own, which fade with that wall.
+   */
+  private buildPieces() {
+    const loader = new TextureLoader();
+    type Group = {
+      geos: BufferGeometry[];
+      opacity: number;
+      wireframe: boolean;
+      smooth: boolean;
+    };
+    const build = (pieces: { finish: Finish; parts: ResolvedPart[] }[], onMesh: (m: Mesh, pickable: boolean) => void) => {
+      const groups = new Map<string, Group>();
+      for (const piece of pieces) {
+        for (const p of piece.parts) {
+          if (p.kind === "image" || p.kind === "clock") {
+            const mat = new MeshStandardMaterial({
+              roughness: 0.7,
+              side: DoubleSide,
+            });
+            if (p.kind === "clock") {
+              const tex = clockTexture();
+              this.clocks.push(tex);
+              mat.map = tex;
+              onMesh(new Mesh(clockGeometry(p, this.w), mat), true);
+            } else {
+              mat.color.set(p.color ?? "#ffffff");
+              loader.load(p.src!, (tex) => {
+                tex.colorSpace = SRGBColorSpace;
+                mat.map = tex;
+                mat.color.set(0xffffff);
+                mat.needsUpdate = true;
+                this.requestRender();
+              });
+              onMesh(new Mesh(imageGeometry(p, this.w), mat), true);
+            }
+            continue;
+          }
+          const g = partGeometry(p, this.w);
+          if (!g) continue;
+          const smooth = p.kind !== "box";
+          paint(g, new Color(p.color ?? FINISH[piece.finish]), smooth ? undefined : faceShade);
+          const key = `${p.opacity ?? 1}|${!!p.wireframe}|${smooth}`;
+          const grp = groups.get(key) ?? {
+            geos: [],
+            opacity: p.opacity ?? 1,
+            wireframe: !!p.wireframe,
+            smooth,
+          };
+          grp.geos.push(g);
+          groups.set(key, grp);
+        }
+      }
+      for (const grp of groups.values()) {
+        const merged = mergeGeometries(grp.geos);
+        grp.geos.forEach((g) => g.dispose());
+        const mat = new MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.85,
+          flatShading: !grp.smooth,
+          wireframe: grp.wireframe,
+          transparent: grp.opacity < 1,
+          opacity: grp.opacity,
+          depthWrite: grp.opacity >= 1,
+          side: grp.smooth ? DoubleSide : FrontSide,
+        });
+        onMesh(new Mesh(merged, mat), grp.opacity >= 1 && !grp.wireframe);
+      }
+    };
+    const loose = this.room.furniture.filter((f) => f.parts && !f.wall) as {
+      finish: Finish;
+      parts: ResolvedPart[];
+    }[];
+    build(loose, (m, pickable) => {
+      this.scene.add(this.surface(m));
+      if (pickable) this.furnitureMeshes.push(m);
+    });
+    for (const f of this.room.furniture.filter((x) => x.parts && x.wall)) {
+      const meshes: Mesh[] = [];
+      build([f as { finish: Finish; parts: ResolvedPart[] }], (m) => {
+        this.scene.add(m);
+        meshes.push(m);
+      });
+      this.wallPieces.push({ wall: f.wall!, meshes });
+    }
+    if (this.clocks.length) {
+      this.clockTimer = setInterval(() => {
+        const now = new Date();
+        for (const t of this.clocks) {
+          drawClock(t.image as HTMLCanvasElement, now);
+          t.needsUpdate = true;
+        }
+        this.requestRender();
+      }, 30_000);
+    }
   }
 
   private addWall(
@@ -3161,8 +3340,19 @@ export class SalonScene {
     normal: Vector3,
     plane: number,
   ) {
-    const wallMat = new MeshStandardMaterial({ color: 0xe4ddd2, roughness: 0.95, side: DoubleSide });
-    const rig: WallRig = { name, normal, plane, axis: run === "x" ? "z" : "x", mats: [{ m: wallMat, base: 1 }], fade: 1 };
+    const wallMat = new MeshStandardMaterial({
+      color: this.room.wallColor ?? 0xe4ddd2,
+      roughness: 0.95,
+      side: DoubleSide,
+    });
+    const rig: WallRig = {
+      name,
+      normal,
+      plane,
+      axis: run === "x" ? "z" : "x",
+      mats: [{ m: wallMat, base: 1 }],
+      fade: 1,
+    };
     const geos: BufferGeometry[] = [];
     const seg = (u0: number, u1: number, v0: number, v1: number) => {
       if (u1 - u0 < 0.001 || v1 - v0 < 0.001) return;
@@ -3191,13 +3381,26 @@ export class SalonScene {
       const c = at((o.u0 + o.u1) / 2, (o.v0 + o.v1) / 2);
       let mat: MeshStandardMaterial;
       let depth = 0.04;
-      if (o.fill === "door") mat = new MeshStandardMaterial({ color: 0x9c7a55, roughness: 0.8, flatShading: true });
+      if (o.fill === "door")
+        mat = new MeshStandardMaterial({
+          color: this.room.doorColor ?? 0x9c7a55,
+          roughness: 0.8,
+          flatShading: true,
+        });
       else if (o.fill === "passage") {
         mat = new MeshStandardMaterial({ color: 0x0d0f14, roughness: 1 });
         depth = 0.01;
       } else {
-        mat = new MeshStandardMaterial({ color: 0x24344c, emissive: 0x0e1a2c, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.55 });
+        mat = new MeshStandardMaterial({
+          color: 0x24344c,
+          emissive: 0x0e1a2c,
+          roughness: 0.15,
+          metalness: 0.1,
+          transparent: true,
+          opacity: this.bright ? 0.75 : 0.55,
+        });
         mat.userData.blueprint = "glass";
+        this.glassMats.push(mat);
       }
       const g = run === "x" ? new BoxGeometry(w, h, depth) : new BoxGeometry(depth, h, w);
       const m = new Mesh(g, mat);
@@ -3207,7 +3410,7 @@ export class SalonScene {
       const parts = { fill: m, curtains: [] as Mesh[] };
       this.openingParts.set(`${name}:${openings.indexOf(o)}`, parts);
       rig.mats.push({ m: mat, base: mat.opacity });
-      if (o.fill === "window" && run === "y") {
+      if (o.fill === "window" && run === "y" && this.room.curtains !== false) {
         // curtains on the east window
         const cm = new MeshStandardMaterial({ color: 0xece4d2, roughness: 1, transparent: true, opacity: 0.85, flatShading: true });
         for (const cu of [o.u0 + 0.12, o.u1 - 0.12]) {
@@ -3257,7 +3460,41 @@ export class SalonScene {
     let anchor = pos.clone();
     const floorPool = (cx: number, cz: number, size: number) => pools.push(this.pool(new Vector3(cx, 0.015, cz), size, "floor"));
 
-    switch (cfg.kind) {
+    if (cfg.fixtureParts?.length) {
+      // an own fixture (an element): its glow parts are the shade, the rest keeps its colours
+      const glow: BufferGeometry[] = [];
+      const solid: BufferGeometry[] = [];
+      for (const p of cfg.fixtureParts) {
+        const g = partGeometry(p, this.w);
+        if (!g) continue;
+        paint(g, new Color(p.glow ? 0xffffff : (p.color ?? FINISH.metal)));
+        (p.glow ? glow : solid).push(g);
+      }
+      if (glow.length) {
+        const m = shadeMat();
+        m.side = DoubleSide;
+        m.flatShading = false;
+        shades.push(m);
+        const mesh = new Mesh(mergeGeometries(glow), m);
+        body = mesh;
+        add(mesh);
+      }
+      if (solid.length)
+        add(
+          new Mesh(
+            mergeGeometries(solid),
+            new MeshStandardMaterial({
+              vertexColors: true,
+              roughness: 0.6,
+              metalness: 0.2,
+            }),
+          ),
+        );
+      [...glow, ...solid].forEach((g) => g.dispose());
+      lightPos = this.w(x, y, z - 0.1);
+      anchor = this.w(x, y, z + 0.25);
+      floorPool(pos.x, pos.z, KIND[cfg.kind].pool);
+    } else switch (cfg.kind) {
       case "sconce": {
         const plate = new Mesh(new BoxGeometry(0.16, 0.22, 0.03), metal);
         const shadeM = shadeMat();

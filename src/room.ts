@@ -4,6 +4,7 @@
  * not define simply turns its extra off. Room coordinates are metres: x east, y south, z up.
  * Rooms come from the `room:` config (room-config.ts); the generic living room is the only built-in.
  */
+import type { ResolvedPart } from "./elements";
 import type { ShelfCell } from "./shelf";
 import type { RoomPosition } from "./types";
 import type { ViewPreset } from "./views";
@@ -34,6 +35,12 @@ export interface FurnitureItem {
   shadow?: FurnitureShadow;
   /** its own colour ("#rrggbb"), instead of the finish's (the finish still gives the surface) */
   color?: string;
+  /** made of parts (an element, or its own parts): drawn from these instead of `boxes` (which keep its box parts) */
+  parts?: ResolvedPart[];
+  /** hangs on that wall: fades and hides with it (pictures, clocks, shelves) */
+  wall?: WallName;
+  /** the YAML it came from (element pieces and own parts are written back as they were) */
+  source?: Record<string, unknown>;
 }
 
 /** What `floor: tiles` assumes: beige ceramic tiles of 45 cm. */
@@ -46,6 +53,8 @@ export interface FloorSpec {
   color?: string;
   /** tiles only: side of a tile in metres */
   tile?: number;
+  /** tiles only: the joints' colour ("#rrggbb"; omitted: a light grout) */
+  grout?: string;
 }
 
 /** The TV on a wall: the screen faces into the room (+y, i.e. a TV on the north wall). */
@@ -82,6 +91,21 @@ export interface RoomSpec {
   furniture: FurnitureItem[];
   /** omitted: dark parquet */
   floor?: FloorSpec;
+  /** the light: "lamps" (default; a dim fill where the lamps rule) or "bright" (an even, warm daylight fill and a sun) */
+  light?: "lamps" | "bright";
+  /** the walls' colour (omitted: warm grey) */
+  wallColor?: string;
+  /** the door leaves' colour */
+  doorColor?: string;
+  /** how high (m) the walls stay solid when they fade (default 0.16) */
+  cutHeight?: number;
+  /** own elements written in the room (`elements:`) and element files (`element_files:`), as in the YAML */
+  elements?: Record<string, unknown>;
+  elementFiles?: string[];
+  /** some pieces wait for an element file still loading */
+  pending?: boolean;
+  /** false: no fixed curtains at the east and west windows */
+  curtains?: boolean;
   /** camera home: orbit target (world coordinates), view directions for wide and tall cards, framing radius */
   camera: { target: [number, number, number]; dirWide: [number, number, number]; dirTall: [number, number, number]; radius: number };
   /** "Vistas" presets */
