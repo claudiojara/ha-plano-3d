@@ -1360,7 +1360,20 @@ residents:                    # o una lista propia (máx. 4)
     model: puppy              # cat | dog | puppy (los mismos modelos del Modo vivo)
     color: "#d8c0a0"          # opcional; color del pelaje principal ("#rrggbb" o [r, g, b])
   - { name: Rocco, model: dog, color: [200, 144, 74] }
+  - name: Nube                # o con su propio modelo 3D
+    model: puppy              # el aspecto que se ve mientras carga (o si el archivo no está)
+    glb: /local/plano-3d/nube.glb   # un .glb/.gltf que el navegador pueda pedir (en /config/www/…)
+    size: 0.24                # opcional; su lado más largo en metros (cat 0,42 · dog 0,32 · puppy 0,24)
+    turn: 0                   # opcional; grados para girarlo si no mira hacia adelante (+z de glTF)
 ```
+
+**Modelo propio** (`glb:`). Una mascota real hecha con un generador de modelos 3D (Tripo, TRELLIS, Hunyuan3D…) vive
+en la sala en vez del modelo de cajitas. El archivo se pide una vez por página (lo comparten todas las tarjetas) y,
+hasta que llega o si no se puede leer, se ve el aspecto de `model`. Es una pose fija, sin esqueleto: se escala a
+`size`, se apoya en el piso, gira hacia donde va y al caminar da saltitos; duerme y se sienta en la misma pose. Conviene
+aligerarlo antes de subirlo: ~20 mil triángulos y textura de 1024 px bastan para una mascota de 30 cm (un modelo de
+Tripo de 125 mil caras pasa de 3,3 MB a ~0,5 MB con `gltf-transform weld`, `simplify --ratio 0.12`, `resize --width
+1024 --height 1024` y `webp`).
 
 Se decidió una clave nueva (`residents:`) y no meterlos en `live:` porque son otra cosa: el Modo vivo es un
 interruptor por navegador, apagado por defecto y con eventos al azar que empiezan y terminan; los habitantes son

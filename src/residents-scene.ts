@@ -4,7 +4,8 @@
  * (Modo ahorro, reduced motion) it appears at the new spot at once. Everything is freed by dispose().
  */
 import { Group } from "three";
-import { buildPet, type PetModel3D } from "./live-events";
+import type { PetModel3D } from "./live-events";
+import { buildResidentPet } from "./resident-model";
 import type { Resident, Spot, XY } from "./residents";
 import { walkMs, walkPath } from "./residents";
 import type { RoomSpec } from "./room";
@@ -36,7 +37,11 @@ export class ResidentsLayer {
     this.last = -Infinity;
   }
 
-  constructor(private room: RoomSpec) {}
+  /** `onChange`: something changed outside a frame (an own model finished loading) and wants one drawn */
+  constructor(
+    private room: RoomSpec,
+    private onChange: () => void = () => {},
+  ) {}
 
   private world = (x: number, y: number, z: number): [number, number, number] => [x - this.room.size.length / 2, z, y - this.room.size.depth / 2];
 
@@ -52,7 +57,7 @@ export class ResidentsLayer {
     }
     residents.forEach((r, i) => {
       if (this.rigs.has(r.id)) return;
-      const pet = buildPet(r.model, this.world, r.color);
+      const pet = buildResidentPet(r, this.world, () => this.onChange());
       const at = spots[i];
       pet.place({ ...at, state: at.pose, gait: 0 });
       this.object.add(pet.root);

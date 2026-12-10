@@ -1681,7 +1681,7 @@ export class SalonScene {
       return this.requestRender();
     }
     if (!this.residents) {
-      this.residents = new ResidentsLayer(this.room);
+      this.residents = new ResidentsLayer(this.room, () => this.requestRender());
       this.scene.add(this.residents.object);
     }
     this.residents.set(list, spots);

@@ -18,7 +18,17 @@ export interface Resident {
   name?: string;
   /** main fur colour (the model's own when omitted) */
   color?: Rgb;
+  /** its own 3D model (a .glb/.gltf the browser can fetch, e.g. /local/plano-3d/haru.glb); `model` is drawn until it loads */
+  glb?: string;
+  /** the own model's longest side in metres (default per `model`) */
+  size?: number;
+  /** degrees to turn the own model if it does not face forward (0 when it faces glTF's front, +z) */
+  turn?: number;
 }
+
+/** Default longest side (m) of an own model, by the look it stands in for. */
+export const GLB_SIZE: Record<PetModel, number> = { cat: 0.42, dog: 0.32, puppy: 0.24 };
+const GLB_URL = /^(https?:\/\/|\/)[^\s"'<>]+\.(glb|gltf)(\?[^\s"'<>]*)?$/i;
 
 export const MAX_RESIDENTS = 4;
 
@@ -36,7 +46,7 @@ export function parseColor(v: unknown): Rgb | undefined {
 
 /**
  * `residents:` from the YAML: omitted or false = none; `true` = the Modo vivo pets (`live.pets`) live in the
- * room; or a list of `{ name?, model, color?, id? }` (at most 4). Throws on invalid input.
+ * room; or a list of `{ name?, model, color?, id?, glb?, size?, turn? }` (at most 4). Throws on invalid input.
  */
 export function resolveResidents(v: unknown, live: LiveConfig): Resident[] {
   if (v === undefined || v === null || v === false) return [];
@@ -55,10 +65,21 @@ export function resolveResidents(v: unknown, live: LiveConfig): Resident[] {
       if (!color) throw new Error(`${at}.color must be a colour like "#c8904a" or [200, 144, 74]`);
     }
     if (r.id !== undefined && (typeof r.id !== "string" || !/^[a-z0-9_]+$/.test(r.id))) throw new Error(`${at}.id must be a lowercase word (a-z, 0-9, _)`);
+    if (r.glb !== undefined && (typeof r.glb !== "string" || !GLB_URL.test(r.glb.trim()))) throw new Error(`${at}.glb must be the address of a .glb or .gltf file, like /local/plano-3d/haru.glb`);
+    if (r.size !== undefined && (typeof r.size !== "number" || !(r.size >= 0.05 && r.size <= 1.5))) throw new Error(`${at}.size must be a length in metres between 0.05 and 1.5`);
+    if (r.turn !== undefined && (typeof r.turn !== "number" || !(r.turn >= -360 && r.turn <= 360))) throw new Error(`${at}.turn must be degrees between -360 and 360`);
     const id = (r.id as string | undefined) ?? `resident_${i + 1}`;
     if (seen.has(id)) throw new Error(`${at}.id "${id}" is already used`);
     seen.add(id);
-    return { id, model: r.model as PetModel, ...(r.name !== undefined ? { name: (r.name as string).trim() } : {}), ...(color ? { color } : {}) };
+    return {
+      id,
+      model: r.model as PetModel,
+      ...(r.name !== undefined ? { name: (r.name as string).trim() } : {}),
+      ...(color ? { color } : {}),
+      ...(r.glb !== undefined ? { glb: (r.glb as string).trim() } : {}),
+      ...(r.size !== undefined ? { size: r.size as number } : {}),
+      ...(r.turn !== undefined ? { turn: r.turn as number } : {}),
+    };
   });
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fitModel, hopHeight } from "../src/resident-model";
 import { allLightsOff, freeSpot, isFree, obstacles, parseColor, residentGoal, resolveResidents, segmentClear, spotFor, walkMs, walkPath, type ResidentInput } from "../src/residents";
 import { DEFAULT_LIVE, resolveLive } from "../src/live-mode";
 import { GENERIC_ROOM } from "../src/room-config";
@@ -36,9 +37,37 @@ describe("resolveResidents", () => {
     expect(() => resolveResidents([{ model: "cat", id: "a" }, { model: "dog", id: "a" }], DEFAULT_LIVE)).toThrow(/already/);
     expect(() => resolveResidents(new Array(5).fill({ model: "cat" }), DEFAULT_LIVE)).toThrow(/at most/);
     expect(() => resolveResidents("cat", DEFAULT_LIVE)).toThrow(/residents/);
+    expect(() => resolveResidents([{ model: "dog", glb: "haru.png" }], DEFAULT_LIVE)).toThrow(/glb/);
+    expect(() => resolveResidents([{ model: "dog", glb: "javascript:alert(1).glb" }], DEFAULT_LIVE)).toThrow(/glb/);
+    expect(() => resolveResidents([{ model: "dog", glb: "/local/haru.glb", size: 3 }], DEFAULT_LIVE)).toThrow(/size/);
+    expect(() => resolveResidents([{ model: "dog", glb: "/local/haru.glb", turn: "90" }], DEFAULT_LIVE)).toThrow(/turn/);
     expect(parseColor("#C8904a")).toEqual([200, 144, 74]);
     expect(parseColor("c8904a")).toEqual([200, 144, 74]);
     expect(parseColor([300, 0, 0])).toBeUndefined();
+  });
+});
+
+describe("own models (glb)", () => {
+  it("keeps the address and the size; the built-in look stays as the stand-in", () => {
+    expect(resolveResidents([{ name: "Haru", model: "dog", glb: " /local/plano-3d/haru.glb?v=2 ", size: 0.3, turn: 90 }], DEFAULT_LIVE)).toEqual([
+      { id: "resident_1", model: "dog", name: "Haru", glb: "/local/plano-3d/haru.glb?v=2", size: 0.3, turn: 90 },
+    ]);
+    expect(resolveResidents([{ model: "puppy", glb: "https://example.com/luna.gltf" }], DEFAULT_LIVE)[0].glb).toBe("https://example.com/luna.gltf");
+  });
+
+  it("fits a model on the floor, centred, with its longest side as asked", () => {
+    const { scale, offset } = fitModel([-0.3, 0.1, -0.5], [0.3, 1.0, 0.5], 0.32);
+    expect(scale).toBeCloseTo(0.32);
+    expect(offset[0]).toBeCloseTo(0);
+    expect(offset[1]).toBeCloseTo(-0.032);
+    expect(offset[2]).toBeCloseTo(0);
+    expect(fitModel([1, 0, 1], [2, 0.5, 1.5], 0.5).offset.map((v) => +v.toFixed(3))).toEqual([-0.75, 0, -0.625]);
+  });
+
+  it("hops while walking, never below the floor", () => {
+    expect(hopHeight(0.3, 0)).toBe(0);
+    expect(hopHeight(0.3, Math.PI / 2)).toBeCloseTo(0.021);
+    expect(hopHeight(0.3, (3 * Math.PI) / 2)).toBeGreaterThan(0);
   });
 });
 

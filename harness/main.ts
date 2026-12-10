@@ -96,7 +96,8 @@ const initial = {
   ...(params.get("hide") ? { menu: Object.fromEntries(params.get("hide")!.split(",").map((k) => [k, false])) } : {}),
 };
 // stage 5: ?fun=0 (fun: false); ?season=<season>|0 (seasonal: forced or off); ?residents=1 (the Modo vivo pets live in
-// the room) or ?residents=custom (two named, coloured residents); ?roulette=1 (the card's own roulette, even beside the
+// the room) or ?residents=custom (two named, coloured residents) or ?residents=glb&glb=<url>[,<url>] (own models: a dog
+// and a puppy); ?roulette=1 (the card's own roulette, even beside the
 // owner's script roulette) or ?roulette=0
 {
   const cfg = initial as Record<string, unknown>;
@@ -109,7 +110,13 @@ const initial = {
       { name: "Gato", model: "cat", color: "#3a3a40" },
       { name: "Rocco", model: "dog", color: "#c8904a" },
     ];
-  else if (res) cfg.residents = true;
+  else if (res === "glb") {
+    const [a, b] = (params.get("glb") ?? "").split(",");
+    cfg.residents = [
+      { name: "Rocco", model: "dog", ...(a ? { glb: a } : {}) },
+      { name: "Nube", model: "puppy", ...(b ? { glb: b } : {}) },
+    ];
+  } else if (res) cfg.residents = true;
   const rl = params.get("roulette");
   if (rl) cfg.roulette = rl !== "0";
   // ?timer=1: «Apagar en…» in any room (the owner's example has it already); ?timer=0 without it

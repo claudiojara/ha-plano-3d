@@ -124,8 +124,8 @@ export interface CardConfig {
   switches?: Record<string, unknown>[];
   /** the playful parts (residents, own roulette, seasonal decoration, Simon, Modo vivo); false turns them all off */
   fun?: boolean;
-  /** pets living in the room: true (the Modo vivo pets) or [{ name, model: cat | dog | puppy, color }] */
-  residents?: boolean | { id?: string; name?: string; model: string; color?: string | number[] }[];
+  /** pets living in the room: true (the Modo vivo pets) or [{ name, model: cat | dog | puppy, color, glb: own model, size, turn }] */
+  residents?: boolean | { id?: string; name?: string; model: string; color?: string | number[]; glb?: string; size?: number; turn?: number }[];
   /** the card's own starting-player roulette: false, true or { lights, colors, view } */
   roulette?: boolean | { lights?: string[]; colors?: string[] | string; view?: string | false };
   /** seasonal decoration: true (by date, default), false, or a season to force it */
