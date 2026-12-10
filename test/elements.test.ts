@@ -150,6 +150,13 @@ describe("elements in a room", () => {
     expect(() => resolveRoom({ ...cfg, cut_height: 3 })).toThrow(/cut_height/);
     expect(() => resolveRoom({ ...cfg, door_color: "café" })).toThrow(/door_color/);
   });
+  it("camera.fit: room frames the whole room box (any card shape); written back; anything else is refused", () => {
+    const camera = { target: [0, 0.7, 0], wide: [0.42, 0.95, 1], tall: [1, 1.15, 0.55], radius: 3.4, fit: "room" };
+    const r = resolveRoom({ size: [9, 3, 2.5], camera });
+    expect(r.camera.fit).toBe("room");
+    expect(roomToConfig(r).camera).toEqual(camera);
+    expect(() => resolveRoom({ size: [9, 3, 2.5], camera: { ...camera, fit: "all" } })).toThrow(/camera\.fit/);
+  });
   it("own pieces are written back as they were given", () => {
     const furniture = [{ element: "banqueta", at: [1, 1], facing: "E" }, { parts: [{ box: [2, 3, 0, 0.3, 0, 1] }], wall: "north" }];
     expect(roomToConfig(resolveRoom({ ...room, furniture })).furniture).toEqual(furniture);

@@ -258,7 +258,8 @@ export function resolveRoom(cfg: unknown): RoomSpec {
     };
     const radius = c.radius ?? room.camera.radius;
     if (!num(radius) || radius < 0.5 || radius > 30) throw new Error(`${where("camera.radius")} must be the framing radius in metres (0.5..30)`);
-    room.camera = { target: vec("target", room.camera.target, false), dirWide: vec("wide", room.camera.dirWide, true), dirTall: vec("tall", room.camera.dirTall, true), radius };
+    if (c.fit !== undefined && c.fit !== "room") throw new Error(`${where("camera.fit")} must be room (frame the whole room box at any card shape; omitted: the radius)`);
+    room.camera = { target: vec("target", room.camera.target, false), dirWide: vec("wide", room.camera.dirWide, true), dirTall: vec("tall", room.camera.dirTall, true), radius, ...(c.fit ? { fit: "room" as const } : {}) };
   }
 
   // optional spots: each one turns an extra on

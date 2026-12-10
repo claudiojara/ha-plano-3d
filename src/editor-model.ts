@@ -72,8 +72,8 @@ export function roomToConfig(room: RoomSpec): RawConfig {
         },
     ),
   };
-  const { target, dirWide, dirTall, radius } = room.camera;
-  if (!same(room.camera, defaultCamera(room.size.length, room.size.depth))) out.camera = { target, wide: dirWide, tall: dirTall, radius };
+  const { target, dirWide, dirTall, radius, fit } = room.camera;
+  if (!same(room.camera, defaultCamera(room.size.length, room.size.depth))) out.camera = { target, wide: dirWide, tall: dirTall, radius, ...(fit ? { fit } : {}) };
   if (room.views.length) {
     out.views = room.views.map((v, i) => ({ ...(v.id !== `v${i}` ? { id: v.id } : {}), name: v.name, position: v.position, target: v.target }));
   }

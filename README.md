@@ -467,7 +467,8 @@ room:
 - `camera`: la vista de inicio, en coordenadas del mundo (no de la habitación): origen en el centro del piso, x
   este, y hacia arriba, z sur. `target` es el punto que se mira, `wide` y `tall` la dirección desde la que se mira
   en tarjetas anchas y altas, y `radius` lo que hay que encuadrar. Lo que falte es lo de siempre: desde el sureste,
-  encuadrando la diagonal del piso.
+  encuadrando la diagonal del piso. Con `fit: room` la distancia se calcula para que entren todas las esquinas de la
+  habitación (muros incluidos) en cualquier forma de tarjeta: mejor para una habitación larga y angosta.
 - `tv`: el reflejo de la imagen en el muro y el piso, la zona que se toca y el marcador se calculan del centro y el
   tamaño; `spill_wall`, `spill_floor`, `hit` y `marker` los reemplazan.
 - `pumpkin`: `[x, y]` (radio 0,1 m) o `{ at: [x, y], radius }`. Cada vista puede llevar un `id` propio.

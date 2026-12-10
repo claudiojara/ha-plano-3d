@@ -107,7 +107,7 @@ export interface RoomSpec {
   /** false: no fixed curtains at the east and west windows */
   curtains?: boolean;
   /** camera home: orbit target (world coordinates), view directions for wide and tall cards, framing radius */
-  camera: { target: [number, number, number]; dirWide: [number, number, number]; dirTall: [number, number, number]; radius: number };
+  camera: { target: [number, number, number]; dirWide: [number, number, number]; dirTall: [number, number, number]; radius: number; fit?: "room" };
   /** "Vistas" presets */
   views: ViewPreset[];
   tv?: TvSpot;

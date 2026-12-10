@@ -2603,9 +2603,37 @@ export class SalonScene {
   /** Distance that keeps the whole room in frame for the current aspect ratio. */
   private homeDistance(): number {
     if (this.top) return topDistance({ length: this.L, depth: this.D, height: this.H, wall: T }, this.camera.aspect, this.baseFov);
+    if (this.room.camera.fit === "room") return this.roomFitDistance();
     const vfov = (this.baseFov * Math.PI) / 180;
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
     return (this.room.camera.radius / Math.sin(Math.min(vfov, hfov) / 2)) * (this.camera.aspect < 0.85 ? 1.02 : 0.9);
+  }
+
+  /** camera.fit: room — the nearest distance at which every corner of the room box (walls included) is in frame. */
+  private roomFitDistance(): number {
+    const dir = this.camera.aspect < 0.85 ? this.homeDirTall : this.homeDirWide;
+    const cam = this.camera.clone();
+    cam.fov = this.baseFov;
+    cam.updateProjectionMatrix();
+    const m = T + 0.05;
+    const corners: Vector3[] = [];
+    for (const x of [-m, this.L + m]) for (const y of [-m, this.D + m]) for (const z of [0, this.H]) corners.push(this.w(x, y, z));
+    const fits = (d: number) => {
+      cam.position.copy(this.homeTarget).addScaledVector(dir, d);
+      cam.lookAt(this.homeTarget);
+      cam.updateMatrixWorld();
+      return corners.every((c) => {
+        const p = c.clone().project(cam);
+        return p.z < 1 && Math.abs(p.x) < 0.94 && Math.abs(p.y) < 0.9;
+      });
+    };
+    let lo = 1, hi = 60;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) hi = mid;
+      else lo = mid;
+    }
+    return hi;
   }
 
   private homePosition(): Vector3 {
