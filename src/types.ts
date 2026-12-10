@@ -46,7 +46,7 @@ export interface Hass {
 export type Rgb = [number, number, number];
 
 /** Fixture shape drawn in the 3D scene. */
-export type LightKind = "sconce" | "ceiling" | "strip" | "bar" | "cube" | "ufo" | "pedestal" | "bulb" | "beam";
+export type LightKind = "sconce" | "ceiling" | "strip" | "bar" | "cube" | "ufo" | "pedestal" | "bulb" | "beam" | "pendant";
 
 /** Room coordinates in metres: x east (0..7), y south (0..3.6), z up (0..2.4), as in gen_iso.py. */
 export type RoomPosition = [number, number, number];

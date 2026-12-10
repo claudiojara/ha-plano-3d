@@ -209,7 +209,7 @@ export function spreadLights(kinds: readonly LightKind[], room: RoomSpec, taken:
       const r = kind === "sconce" ? 0.49 : kind === "strip" ? 0.45 : 0.3;
       const x = L / 2 + Math.cos(a) * L * r;
       const y = D / 2 + Math.sin(a) * D * r;
-      const surface = kind === "ceiling" || kind === "bulb" || kind === "beam" ? "ceiling" : "floor";
+      const surface = kind === "ceiling" || kind === "bulb" || kind === "beam" || kind === "pendant" ? "ceiling" : "floor";
       const p = placeLight(kind, { position: [round(x), round(y), 0], surface }, room);
       best = p;
       if (used.every((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) >= 0.35)) break;

@@ -32,6 +32,20 @@ export interface FurnitureItem {
   boxes: Box[];
   /** contact shadow under it (none when omitted) */
   shadow?: FurnitureShadow;
+  /** its own colour ("#rrggbb"), instead of the finish's (the finish still gives the surface) */
+  color?: string;
+}
+
+/** What `floor: tiles` assumes: beige ceramic tiles of 45 cm. */
+export const TILE_DEFAULTS = { color: "#d8bf98", tile: 0.45 };
+
+/** The floor: dark parquet (the default) or square tiles of a colour and side (m). */
+export interface FloorSpec {
+  style: "parquet" | "tiles";
+  /** tiles only: "#rrggbb" */
+  color?: string;
+  /** tiles only: side of a tile in metres */
+  tile?: number;
 }
 
 /** The TV on a wall: the screen faces into the room (+y, i.e. a TV on the north wall). */
@@ -66,6 +80,8 @@ export interface RoomSpec {
   /** how the room's windows and doors open when a device (`openings:`) draws their leaf; omitted: they swing */
   opens?: Partial<Record<"window" | "door", "swing" | "slide">>;
   furniture: FurnitureItem[];
+  /** omitted: dark parquet */
+  floor?: FloorSpec;
   /** camera home: orbit target (world coordinates), view directions for wide and tall cards, framing radius */
   camera: { target: [number, number, number]; dirWide: [number, number, number]; dirTall: [number, number, number]; radius: number };
   /** "Vistas" presets */

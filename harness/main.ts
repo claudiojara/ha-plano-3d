@@ -198,6 +198,14 @@ if (navidad) {
 // ?realtv=0: no real TV (the room's TV still has its 3D screen)
 if (params.get("realtv") === "0") delete (initial as { tv?: unknown }).tv;
 card.setConfig(initial);
+// ?config=<path served by the dev server> (e.g. /@fs/<repo>/shots/casa.json; shots/ is not committed): that card config as is,
+// with ?state= for its entities' states
+const configUrl = params.get("config");
+if (configUrl && /^\/[^/]/.test(configUrl)) {
+  void fetch(configUrl)
+    .then((r) => r.json())
+    .then((c) => card.setConfig(c));
+}
 
 const log = document.getElementById("log")!;
 const mock = createMockHass(

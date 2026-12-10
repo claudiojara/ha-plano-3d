@@ -30,7 +30,7 @@ import type { RoomSpec } from "./room";
 import { insideRoom, resolveRoom } from "./room-config";
 import type { CardConfig, LightConfig, LightKind, RoomPosition } from "./types";
 
-export const LIGHT_KINDS: readonly LightKind[] = ["sconce", "ceiling", "strip", "bar", "cube", "ufo", "pedestal", "bulb", "beam"];
+export const LIGHT_KINDS: readonly LightKind[] = ["sconce", "ceiling", "strip", "bar", "cube", "ufo", "pedestal", "bulb", "beam", "pendant"];
 
 const DEFAULT_HEIGHT = 420;
 

@@ -1,3 +1,4 @@
+import { roomToConfig } from "../src/editor-model";
 import { describe, expect, it } from "vitest";
 import { GENERIC_ROOM, insideRoom, resolveRoom, roomSupports } from "../src/room-config";
 import { EXAMPLE_ROOM } from "./example-room";
@@ -150,6 +151,33 @@ describe("resolveRoom", () => {
     [[1, 2, 3], /mapping/],
   ])("rejects %j", (cfg, msg) => {
     expect(() => resolveRoom(cfg)).toThrow(msg);
+  });
+});
+
+describe("own colours: furniture color and floor", () => {
+  const base = { size: [4, 3, 2.5], furniture: [{ name: "sillón", finish: "sofa", color: "#1F9E9A", box: [1, 2, 1, 2, 0, 0.8] }] };
+  it("a piece's color replaces its finish's colour (#rgb or #rrggbb, kept lower case); a bad one is named", () => {
+    expect(resolveRoom(base).furniture[0].color).toBe("#1f9e9a");
+    expect(resolveRoom({ ...base, furniture: [{ ...base.furniture[0], color: "#abc" }] }).furniture[0].color).toBe("#aabbcc");
+    expect(resolveRoom({ ...base, furniture: [{ ...base.furniture[0], color: undefined }] }).furniture[0]).not.toHaveProperty("color");
+    for (const color of ["turquesa", "#12345", 0x1f9e9a, "rgb(1,2,3)"]) {
+      expect(() => resolveRoom({ ...base, furniture: [{ ...base.furniture[0], color }] })).toThrow(/furniture\[0\]\.color/);
+    }
+  });
+  it("floor: parquet (default), tiles, or tiles with a colour and a tile side", () => {
+    expect(resolveRoom(base).floor).toBeUndefined();
+    expect(resolveRoom({ ...base, floor: "parquet" }).floor).toEqual({ style: "parquet" });
+    expect(resolveRoom({ ...base, floor: "tiles" }).floor).toEqual({ style: "tiles" });
+    expect(resolveRoom({ ...base, floor: { style: "tiles", color: "#D8BF98", tile: 0.6 } }).floor).toEqual({ style: "tiles", color: "#d8bf98", tile: 0.6 });
+    for (const floor of ["marble", { style: "tiles", tile: 3 }, { style: "tiles", color: "beige" }, { style: "parquet", color: "#ffffff" }, 1]) {
+      expect(() => resolveRoom({ ...base, floor })).toThrow(/room\.floor/);
+    }
+  });
+  it("roomToConfig writes them back: resolveRoom gives the same room", () => {
+    for (const floor of [undefined, "parquet", "tiles", { style: "tiles", color: "#d8bf98" }, { style: "tiles", tile: 0.3 }]) {
+      const room = resolveRoom({ ...base, ...(floor ? { floor } : {}) });
+      expect(resolveRoom(JSON.parse(JSON.stringify(roomToConfig(room))))).toStrictEqual(room);
+    }
   });
 });
 

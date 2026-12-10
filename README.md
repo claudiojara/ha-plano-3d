@@ -197,7 +197,7 @@ title: Sala de estar   # opcional
 lights:                # opcional; sin luces si se omite
   - entity: light.tv_backlight
     position: [2.6, 0.15, 0.85]      # obligatoria; metros: x este, y sur, z arriba (dentro de la habitación)
-    kind: bar                        # sconce | ceiling | strip | bar | cube | ufo | pedestal | bulb | beam (por defecto bulb)
+    kind: bar                        # sconce | ceiling | strip | bar | cube | ufo | pedestal | bulb | beam | pendant (por defecto bulb)
   - entity: light.floor_lamp
     position: [4.6, 3.5, 1.6]
     kind: pedestal
@@ -417,8 +417,10 @@ room:
     south: [{ from: 0.3, to: 1.2, type: door }]
     east: [{ from: 1.0, to: 2.8, type: window, bottom: 0.9, top: 2.1 }]   # door, passage, window, glass
   opens: { window: slide }               # opcional; cómo se abren sus ventanas y puertas: swing (batiente, por defecto) | slide (corredera)
+  floor: tiles                           # opcional; parquet (por defecto) | tiles | { style: tiles, color: "#d8bf98", tile: 0.45 }
   furniture:                             # cajas [x0, x1, y0, y1, z0, z1]
     - { name: sofá, finish: sofa, shadow: whole, boxes: [[1.2, 3.4, 3.0, 3.8, 0, 0.42], [1.2, 3.4, 3.6, 3.8, 0.42, 0.85]] }
+    - { name: sillón, finish: sofa, color: "#1f9e9a", box: [0.2, 1.0, 0.4, 1.2, 0, 0.8] }   # color: opcional, reemplaza el de la terminación
     - { name: TV, finish: tv, box: [1.6, 3.0, 0, 0.05, 0.9, 1.7] }
   # opcionales: cada uno activa un extra
   tv: { center: [2.3, 0.053, 1.3], width: 1.35, height: 0.76 }   # pantalla (muro norte): programas, cámara, TV real
@@ -431,6 +433,9 @@ room:
 ```
 
 Terminaciones (`finish`): wood, dark, white, sofa, metal, tv, water, rug, oak, walnut, light, alu, plate, plant, bloom.
+`color` (opcional, `"#rrggbb"` o `"#rgb"`) le da a un mueble su propio color en vez del de la terminación, que sigue
+dando la superficie (el vidrio de `water` sigue siendo transparente). El piso es parqué oscuro; `floor: tiles` lo
+cambia por baldosas cerámicas (por defecto beige, de 45 cm), con `color` y `tile` (lado en metros, 0,1..1,5) propios.
 `shadow` (opcional) deja una sombra suave en el piso bajo el mueble: `whole`, una bajo todo el mueble; `cluster`,
 una bajo cada grupo de cajas que se tocan (p. ej. un mueble «sillas» con varias sillas). Sin `shadow`, ninguna. En el
 living genérico la tienen el mueble de la TV y el sofá.
@@ -1215,6 +1220,8 @@ solo en YAML. En el arnés de desarrollo: `?quick=1`.
   del piso) se desatura un 30 % en luz lineal con el mismo brillo (en la captura, ~10–13 % menos saturación), para que el material no desaparezca bajo un rojo o
   azul puro; la pantalla de la lámpara brilla un 30 % más y queda como lo más puro de su color.
 - **Sombras de contacto** suaves bajo las lámparas de pie (`pedestal`, `ufo`, `bar`), como bajo los muebles.
+- **Colgante** (`pendant`): una pantalla que cuelga de su cordón desde el techo; `position` es el centro de la
+  pantalla (en el editor, un toque en el techo la deja colgando a ~55 cm de él).
 
 ### Ambiente
 

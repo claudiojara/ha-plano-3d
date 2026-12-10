@@ -3,7 +3,7 @@
  * (size, walls, furniture and optional spots; see RoomSpec). Validation gives errors a person can act on,
  * and `roomSupports` tells which extras (printer, TV shows, board games, pets…) a room has a place for.
  */
-import type { Box, Finish, FurnitureItem, FurnitureShadow, Opening, PrinterSpot, RoomSpec, TvSpot, WallName } from "./room";
+import type { Box, Finish, FloorSpec, FurnitureItem, FurnitureShadow, Opening, PrinterSpot, RoomSpec, TvSpot, WallName } from "./room";
 import type { ShelfCell } from "./shelf";
 import type { LiveEvent } from "./live-mode";
 import type { RoomPosition } from "./types";
@@ -78,6 +78,15 @@ const num = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 const isPos = (v: unknown): v is RoomPosition => Array.isArray(v) && v.length === 3 && v.every(num);
 const isXY = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(num);
 const isBox = (v: unknown): v is Box => Array.isArray(v) && v.length === 6 && v.every(num) && v[1] > v[0] && v[3] > v[2];
+/** A colour as the furniture and floor take it: "#rgb" or "#rrggbb" (written back as #rrggbb, lower case). */
+export function hexColor(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim());
+  if (!m) return undefined;
+  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+  return `#${h.toLowerCase()}`;
+}
+
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** Inside the room, with a small margin (fixtures sit on the walls). */
@@ -163,9 +172,23 @@ export function resolveRoom(cfg: unknown): RoomSpec {
         return b;
       });
       if (f.shadow !== undefined && f.shadow !== "whole" && f.shadow !== "cluster") throw new Error(`${at}.shadow must be whole or cluster (a contact shadow under the piece, or one under each group of touching boxes)`);
-      return { name: typeof f.name === "string" && f.name ? f.name : `mueble ${i + 1}`, finish, boxes: checked, ...(f.shadow ? { shadow: f.shadow as FurnitureShadow } : {}) };
+      let color: string | undefined;
+      if (f.color !== undefined) {
+        color = hexColor(f.color);
+        if (!color) throw new Error(`${at}.color must be a colour like "#1f9e9a" (it replaces the finish's colour)`);
+      }
+      return {
+        name: typeof f.name === "string" && f.name ? f.name : `mueble ${i + 1}`,
+        finish,
+        boxes: checked,
+        ...(f.shadow ? { shadow: f.shadow as FurnitureShadow } : {}),
+        ...(color ? { color } : {}),
+      };
     });
   }
+
+  // floor: parquet (default) | tiles | { style: tiles, color, tile }
+  if (cfg.floor !== undefined) room.floor = resolveFloor(cfg.floor);
 
   // camera home (world coordinates: origin at the room's centre on the floor, x east, y up, z south)
   if (cfg.camera !== undefined) {
@@ -245,6 +268,28 @@ export function resolveRoom(cfg: unknown): RoomSpec {
     room.photos = [...(cfg.photos as string[])];
   }
   return room;
+}
+
+/** `floor: parquet | tiles` or `{ style, color, tile }` (colour and tile side only for tiles). */
+function resolveFloor(v: unknown): FloorSpec {
+  const msg = 'room.floor must be parquet, tiles or { style: tiles, color: "#d8bf98", tile: 0.45 } (tile side in metres, 0.1..1.5)';
+  const raw = obj(v) ? v : { style: v };
+  if (raw.style !== "parquet" && raw.style !== "tiles") throw new Error(msg);
+  if (raw.style === "parquet") {
+    if (raw.color !== undefined || raw.tile !== undefined) throw new Error(`${msg}; parquet takes no colour or tile`);
+    return { style: "parquet" };
+  }
+  const floor: FloorSpec = { style: "tiles" };
+  if (raw.color !== undefined) {
+    const c = hexColor(raw.color);
+    if (!c) throw new Error(msg);
+    floor.color = c;
+  }
+  if (raw.tile !== undefined) {
+    if (!num(raw.tile) || raw.tile < 0.1 || raw.tile > 1.5) throw new Error(msg);
+    floor.tile = raw.tile;
+  }
+  return floor;
 }
 
 /** The camera home a room mapping gets without `camera:`: from the south-east, framing the floor's diagonal. */

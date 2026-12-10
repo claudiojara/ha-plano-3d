@@ -48,7 +48,8 @@ export function roomToConfig(room: RoomSpec): RawConfig {
     size: [room.size.length, room.size.depth, room.size.height],
     walls,
     ...(room.opens ? { opens: { ...room.opens } } : {}),
-    furniture: room.furniture.map((f) => ({ name: f.name, finish: f.finish, ...(f.shadow ? { shadow: f.shadow } : {}), boxes: f.boxes })),
+    ...(room.floor ? { floor: room.floor.style === "parquet" || (!room.floor.color && !room.floor.tile) ? room.floor.style : { ...room.floor } } : {}),
+    furniture: room.furniture.map((f) => ({ name: f.name, finish: f.finish, ...(f.color ? { color: f.color } : {}), ...(f.shadow ? { shadow: f.shadow } : {}), boxes: f.boxes })),
   };
   const { target, dirWide, dirTall, radius } = room.camera;
   if (!same(room.camera, defaultCamera(room.size.length, room.size.depth))) out.camera = { target, wide: dirWide, tall: dirTall, radius };
@@ -144,7 +145,7 @@ export function updateLight(raw: RawConfig, index: number, patch: Partial<LightC
 export type Surface = "floor" | "wall" | "ceiling" | "furniture";
 
 /** Height above the floor for a light dropped on the floor, by fixture type. */
-const FLOOR_HEIGHT: Record<LightKind, number> = { sconce: 2.0, ceiling: 2.2, strip: 0.05, bar: 0.85, cube: 0.65, ufo: 1.5, pedestal: 1.6, bulb: 1.2, beam: 2.1 };
+const FLOOR_HEIGHT: Record<LightKind, number> = { sconce: 2.0, ceiling: 2.2, strip: 0.05, bar: 0.85, cube: 0.65, ufo: 1.5, pedestal: 1.6, bulb: 1.2, beam: 2.1, pendant: 1.9 };
 
 /** Snaps a point within `tol` of a wall onto that wall (fixtures hang on x = 0 / length or y = 0 / depth). */
 export function snapToWall([x, y, z]: RoomPosition, room: RoomSpec, tol = 0.12): RoomPosition {
@@ -160,7 +161,7 @@ export function placeLight(kind: LightKind, hit: { position: RoomPosition; surfa
   let [x, y, z] = hit.position;
   // floor lamps stand on the floor even when the tap lands on the sofa or table next to them
   const standing = kind === "ufo" || kind === "pedestal" || kind === "bar";
-  if (hit.surface === "ceiling") z = kind === "ceiling" ? Math.min(H - 0.18, 2.22) : H - 0.15;
+  if (hit.surface === "ceiling") z = kind === "ceiling" ? Math.min(H - 0.18, 2.22) : kind === "pendant" ? Math.max(H - 0.55, 1.6) : H - 0.15;
   else if (hit.surface === "floor" || (hit.surface === "furniture" && standing)) z = Math.min(FLOOR_HEIGHT[kind], H - 0.15);
   else if (hit.surface === "furniture") z = z + (kind === "cube" ? 0.1 : kind === "strip" ? 0.01 : 0.15);
   if (kind === "sconce" && hit.surface !== "wall") {

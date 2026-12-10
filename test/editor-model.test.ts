@@ -130,6 +130,11 @@ describe("placing a light with a tap", () => {
     expect(placeLight("bar", { position: [1, 0.3, 0], surface: "floor" }, room)).toEqual([1, 0.3, 0.85]);
   });
 
+  it("a pendant tapped on the ceiling hangs ~55 cm below it; on the floor, at its usual 1.9 m", () => {
+    expect(placeLight("pendant", { position: [2, 2, 2.5], surface: "ceiling" }, room)).toEqual([2, 2, 1.95]);
+    expect(placeLight("pendant", { position: [2, 2, 0], surface: "floor" }, room)).toEqual([2, 2, 1.9]);
+  });
+
   it("on a wall: where it was tapped, snapped onto the wall", () => {
     expect(placeLight("sconce", { position: [1.31, 0.04, 2.03], surface: "wall" }, room)).toEqual([1.31, 0, 2.03]);
   });

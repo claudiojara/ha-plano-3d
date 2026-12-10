@@ -86,7 +86,7 @@ import { seeded } from "./rain-glass";
 import { byLuminance, lightOutput, outputFromPerceived, type LightOutput } from "./brightness";
 import { desaturate, type DisplayColor } from "./color";
 import { sampleFade, startFade, type Fade } from "./light-fade";
-import type { Box, Finish, Opening, RoomSpec } from "./room";
+import { TILE_DEFAULTS, type Box, type Finish, type Opening, type RoomSpec } from "./room";
 import { isFaint, type PresenceSensor, type ZoneStatus } from "./presence";
 import { gameBoxes } from "./shelf";
 import type { LightConfig, LightKind, RoomPosition } from "./types";
@@ -150,6 +150,7 @@ const KIND: Record<LightKind, { power: number; glow: number; pool: number }> = {
   pedestal: { power: 6, glow: 1.0, pool: 2.0 },
   bulb: { power: 4, glow: 0.8, pool: 1.6 },
   beam: { power: 2.5, glow: 0.5, pool: 0.9 },
+  pendant: { power: 7, glow: 1.0, pool: 2.2 },
 };
 
 /** Soft radial falloff (gaussian-like, many stops) so halos and decals never show a ring. */
@@ -202,6 +203,45 @@ function floorTexture(): Texture {
         else g.fillRect(x, y, 1, h);
       }
     }
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  return t;
+}
+
+/** Tiles per side of the tile texture (so each tile can vary a little). */
+export const TILES_PER_TEXTURE = 4;
+
+/** Square ceramic tiles of `color` with light grout lines and a slight tone variation per tile. */
+function tileTexture(color: string): Texture {
+  const S = 512;
+  const B = S / TILES_PER_TEXTURE;
+  const c = document.createElement("canvas");
+  c.width = c.height = S;
+  const g = c.getContext("2d")!;
+  const rng = seeded(7);
+  const [r, gg, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  for (let ty = 0; ty < TILES_PER_TEXTURE; ty++) {
+    for (let tx = 0; tx < TILES_PER_TEXTURE; tx++) {
+      const v = 0.94 + rng() * 0.1;
+      g.fillStyle = `rgb(${Math.min(255, Math.round(r * v))},${Math.min(255, Math.round(gg * v))},${Math.min(255, Math.round(b * v))})`;
+      g.fillRect(tx * B, ty * B, B, B);
+      // a soft sheen across the glaze
+      g.fillStyle = "rgba(255,255,255,0.05)";
+      g.fillRect(tx * B + B * 0.15, ty * B + B * 0.1, B * 0.5, B * 0.35);
+    }
+  }
+  // grout: lighter than the tile, darker at its edge
+  g.fillStyle = "rgba(235,228,214,0.9)";
+  for (let k = 0; k < TILES_PER_TEXTURE; k++) {
+    g.fillRect(k * B, 0, 3, S);
+    g.fillRect(0, k * B, S, 3);
+  }
+  g.fillStyle = "rgba(60,45,30,0.25)";
+  for (let k = 0; k < TILES_PER_TEXTURE; k++) {
+    g.fillRect(k * B + 3, 0, 1, S);
+    g.fillRect(0, k * B + 3, S, 1);
   }
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
@@ -462,7 +502,7 @@ export class SalonScene {
   onAwayChange?: (away: boolean) => void;
   private away = false;
   private glowTex = radialTexture();
-  private floorTex = floorTexture();
+  private floorTex: Texture;
   private zoneTex = zoneTexture();
   private aoTex = softRectTexture();
   private raycaster = new Raycaster();
@@ -576,6 +616,7 @@ export class SalonScene {
 
   constructor(container: HTMLElement, room: RoomSpec, opts: { preserveDrawingBuffer?: boolean } = {}) {
     this.room = room;
+    this.floorTex = room.floor?.style === "tiles" ? tileTexture(room.floor.color ?? TILE_DEFAULTS.color) : floorTexture();
     this.L = room.size.length;
     this.D = room.size.depth;
     this.H = room.size.height;
@@ -2980,7 +3021,11 @@ export class SalonScene {
       // smoother finish: point lights leave cheap specular highlights on the parquet
       new MeshStandardMaterial({ map: this.floorTex, roughness: 0.5 }),
     );
-    (floor.material as MeshStandardMaterial).map!.repeat.set(3, 1.6);
+    // tiles keep their real size (the parquet keeps its old fixed repeat)
+    const tile = this.room.floor?.style === "tiles" ? (this.room.floor.tile ?? TILE_DEFAULTS.tile) * TILES_PER_TEXTURE : 0;
+    if (tile) (floor.material as MeshStandardMaterial).map!.repeat.set((this.L + 2 * T) / tile, (this.D + 2 * T) / tile);
+    else (floor.material as MeshStandardMaterial).map!.repeat.set(3, 1.6);
+    if (tile) (floor.material as MeshStandardMaterial).roughness = 0.35;
     floor.position.set(0, -0.03, 0);
     this.scene.add(this.surface(floor));
     const base = new Mesh(new BoxGeometry(this.L + 2 * T + 0.4, 0.08, this.D + 2 * T + 0.4), new MeshStandardMaterial({ color: 0x1d1f26, roughness: 1 }));
@@ -2988,18 +3033,20 @@ export class SalonScene {
     this.scene.add(this.surface(base));
 
     // furniture: one merged mesh per finish
-    const byFinish = new Map<Finish, BufferGeometry[]>();
+    // keyed by finish and own colour ("wood" or "wood#1f9e9a")
+    const byFinish = new Map<string, { finish: Finish; color?: string; geos: BufferGeometry[] }>();
     // the printer's bed, toolhead and X beam move during the printer show: built as their own meshes
     const moving = (name: string, i: number) => name === "cama impresora" || name === "cabezal impresora" || (name === "pórtico impresora" && i === 3);
     for (const f of this.room.furniture) {
-      const list = byFinish.get(f.finish) ?? [];
-      f.boxes.forEach((b, i) => !moving(f.name, i) && list.push(boxGeo(b, this.w)));
-      byFinish.set(f.finish, list);
+      const key = f.finish + (f.color ?? "");
+      const group = byFinish.get(key) ?? { finish: f.finish, color: f.color, geos: [] };
+      f.boxes.forEach((b, i) => !moving(f.name, i) && group.geos.push(boxGeo(b, this.w)));
+      byFinish.set(key, group);
     }
     const part = (name: string, i: number) => {
       const f = this.room.furniture.find((x) => x.name === name);
       if (!f?.boxes[i]) return undefined;
-      const m = new Mesh(boxGeo(f.boxes[i], this.w), new MeshStandardMaterial({ color: FINISH[f.finish], roughness: 0.6, flatShading: true }));
+      const m = new Mesh(boxGeo(f.boxes[i], this.w), new MeshStandardMaterial({ color: f.color ?? FINISH[f.finish], roughness: 0.6, flatShading: true }));
       this.scene.add(this.surface(m));
       return m;
     };
@@ -3007,7 +3054,7 @@ export class SalonScene {
       const [bed, head, beam] = [part("cama impresora", 0), part("cabezal impresora", 0), part("pórtico impresora", 3)];
       if (bed && head && beam) this.printerParts = { bed, head, beam };
     }
-    for (const [finish, geos] of byFinish) {
+    for (const { finish, color, geos } of byFinish.values()) {
       if (!geos.length) continue; // e.g. the bed plate, now its own mesh
       const merged = mergeGeometries(geos);
       // per-face tint (tops lighter, sides darker) so fused boxes read as separate pieces
@@ -3016,7 +3063,7 @@ export class SalonScene {
       merged.setAttribute("color", new BufferAttribute(col, 3));
       const mat = new MeshStandardMaterial({
         vertexColors: true,
-        color: FINISH[finish],
+        color: color ?? FINISH[finish],
         roughness: finish === "tv" ? 0.3 : 0.85,
         metalness: finish === "tv" ? 0.2 : 0,
         flatShading: true,
@@ -3315,6 +3362,29 @@ export class SalonScene {
         floorPool(pos.x, pos.z, KIND[cfg.kind].pool);
         lightPos = this.w(x, y, z - 0.1);
         anchor = this.w(x, y, z + 0.2);
+        break;
+      }
+      case "pendant": {
+        // a shade hanging on its cord from the ceiling: z is the shade's centre
+        const top = Math.min(z + 0.12, this.H);
+        const cord = this.thin(new Mesh(new CylinderGeometry(0.006, 0.006, Math.max(this.H - top, 0.01), 5), metal));
+        cord.position.copy(this.w(x, y, (this.H + top) / 2));
+        const rose = new Mesh(new CylinderGeometry(0.06, 0.06, 0.025, 12), metal);
+        rose.position.copy(this.w(x, y, this.H - 0.0125));
+        const cap = new Mesh(new CylinderGeometry(0.035, 0.05, 0.05, 12), metal);
+        cap.position.copy(this.w(x, y, z + 0.1));
+        add(cord);
+        add(rose);
+        add(cap);
+        const m = shadeMat();
+        m.side = DoubleSide; // open below: the inside glows
+        shades.push(m);
+        const shade = new Mesh(new CylinderGeometry(0.06, 0.17, 0.2, 16, 1, true), m);
+        shade.position.copy(pos);
+        add(shade);
+        floorPool(pos.x, pos.z, KIND.pendant.pool);
+        lightPos = this.w(x, y, z - 0.12);
+        anchor = this.w(x, y, z + 0.25);
         break;
       }
       case "beam": {

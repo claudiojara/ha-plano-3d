@@ -648,6 +648,7 @@ const es = {
   "kind.pedestal": "Lámpara de pie (farol)",
   "kind.bulb": "Ampolleta",
   "kind.beam": "Foco",
+  "kind.pendant": "Colgante",
 } as const;
 
 export type Key = keyof typeof es;
@@ -1276,6 +1277,7 @@ const en: Record<Key, string> = {
   "kind.pedestal": "Floor lamp (lantern)",
   "kind.bulb": "Bulb",
   "kind.beam": "Spotlight",
+  "kind.pendant": "Pendant",
 };
 
 export const DICTIONARIES: Record<Lang, Record<Key, string>> = { es, en };
