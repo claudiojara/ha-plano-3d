@@ -533,6 +533,9 @@ lights:
   `shade: { at, height, width, profile: barrel | globe, fins, twist }` (una pantalla de papel con aletas que giran);
   `image: { src: /local/….png, rect: [w0, w1, z0, z1], d }` (mira hacia el frente) y `clock: { at, radius }` (un reloj
   que marca la hora).
+- **Caras compartidas**: si dos cajas de distinto color comparten una cara (un fondo al ras de los costados, una
+  pantalla al ras de su marco), **la que va después en la lista tapa a la anterior** (la cara de la anterior retrocede
+  0,6 mm), así no se ven rayas donde se juntan.
 - Un mueble sin `element` puede traer sus propias `parts`: con `at` y `size` se ubican como un elemento; sin `at`,
   en coordenadas de la habitación.
 - `wall: north | south | east | west`: el mueble cuelga de ese muro y **se desvanece con él** (cuadros, relojes,
@@ -558,7 +561,7 @@ room:
 
 Con `light: bright` la escena se dibuja sin mapeo tonal (los colores salen tal cual), con materiales mate (como una
 ilustración: no se agrisan de lado), una luz crema cálida de día, manchas de sol doradas y suaves, y los vidrios de las ventanas
-se ven como un cielo pálido de día y azul profundo de noche (también las que dibuja un sensor de ventana o una cortina). La hoja
+(que siguen brillantes: reflejan el sol y las lámparas) se ven como un cielo pálido de día y azul profundo de noche (también las que dibuja un sensor de ventana o una cortina). La hoja
 de una puerta con sensor (`openings:`) toma `door_color` y lleva dos paneles por cara. Y `xmas: false` / `seasonal: false` (en la tarjeta)
 apagan la Navidad y la decoración de temporada.
 

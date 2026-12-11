@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { CATALOG } from "../src/catalog";
 import { roomToConfig } from "../src/editor-model";
-import { checkElement, clearElementFiles, elementFileLoaded, evalExpr, fixtureFrame, frameOf, loadElementFile, partColor, placeElement, registerElementFile, resolveParts } from "../src/elements";
+import { checkElement, clearElementFiles, elementFileLoaded, evalExpr, fixtureFrame, frameOf, loadElementFile, partColor, placeElement, registerElementFile, resolveParts, SHARED_FACE_STEP } from "../src/elements";
 import { resolveConfig } from "../src/layout";
 import { resolveRoom } from "../src/room-config";
 
@@ -196,5 +196,46 @@ describe("the catalog", () => {
   });
   it("registerElementFile validates what it registers", () => {
     expect(() => registerElementFile("/local/bad.json", { roto: { size: [1, 1, 1] } })).toThrow(/roto/);
+  });
+});
+
+describe("shared faces", () => {
+  const frame = frameOf(0, 1, 0, 1, 0, "S", { W: 1, D: 1, H: 1 });
+  it("a part listed later covers the earlier one where they share a face (no stripes)", () => {
+    // a back panel flush with a side panel and the top board, like a shelf
+    const [back, side, top] = resolveParts(
+      [
+        { box: [0, 0.9, 0, 0.02, 0, 2.1], color: "#b58b52" },
+        { box: [0, 0.02, 0, 0.3, 0, 2.1], color: "#c99a5b" },
+        { box: [0, 0.9, 0, 0.3, 2.08, 2.1], color: "#c99a5b" },
+      ],
+      frame,
+      undefined,
+      "t",
+    );
+    // the back steps in on every face a later part shares: x = 0, y = 0 and z = 0 (the side), x = 0.9 and z = 2.1 (the top)
+    const S = SHARED_FACE_STEP;
+    expect(back!.box).toEqual([S, 0.9 - S, S, 0.02, S, 2.1 - S]);
+    // the side shares its top with the top board (same look as the board: nothing to settle) and keeps its box
+    expect(side!.box).toEqual([0, 0.02, 0, 0.3, 0, 2.1]);
+    expect(top!.box).toEqual([0, 0.9, 0, 0.3, 2.08, 2.1]);
+  });
+
+  it("leaves parts of the same look, touching parts and thin parts alone", () => {
+    const parts = resolveParts(
+      [
+        { box: [0, 1, 0, 1, 0, 1], color: "#ffffff" },
+        { box: [0, 1, 0, 1, 1, 2], color: "#000000" }, // touching: faces look away from each other
+        { box: [0, 0.5, 0, 1, 0, 1], color: "#ffffff" }, // same look as the first
+        { box: [0, 0.001, 0, 1, 0, 1], color: "#ff0000" }, // too thin to step back
+        { box: [0, 0.2, 0, 1, 0, 1], color: "#00ff00" },
+      ],
+      frame,
+      undefined,
+      "t",
+    );
+    expect(parts[1]!.box).toEqual([0, 1, 0, 1, 1, 2]);
+    expect(parts[3]!.box!.slice(0, 2)).toEqual([0, 0.001]); // too thin along x: that face stays
+    expect(parts[0]!.box![0]).toBe(SHARED_FACE_STEP); // covered by the later green one at x = 0
   });
 });

@@ -23,6 +23,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  MeshStandardMaterial,
   Object3D,
   OctahedronGeometry,
   Points,
@@ -183,9 +184,14 @@ export class DeviceLayer {
   private spinMotion = true;
   private moveMotion = true;
   /** the panes of windows drawn by a sensor or a blind: the scene tints them like the room's own glass (room.light: bright) */
-  readonly glass: MeshLambertMaterial[] = [];
-  private pane(): MeshLambertMaterial {
-    const m = lambert(0x2c3e58, { transparent: true, opacity: 0.55, glass: true });
+  readonly glass: (MeshLambertMaterial | MeshStandardMaterial)[] = [];
+  private pane(): MeshLambertMaterial | MeshStandardMaterial {
+    // a bright room keeps its glass glossy (the panes catch the sun and the lamps, like the room's own windows)
+    const m =
+      this.room.light === "bright"
+        ? new MeshStandardMaterial({ color: 0x24344c, emissive: 0x0e1a2c, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.75 })
+        : lambert(0x2c3e58, { transparent: true, opacity: 0.55 });
+    m.userData.blueprint = "glass"; // style: blueprint draws it almost clear
     this.glass.push(m);
     return m;
   }

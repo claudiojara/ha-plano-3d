@@ -442,7 +442,40 @@ export function resolveParts(parts: Record<string, unknown>[], frame: Frame, bas
       }
     }
   });
+  settleSharedFaces(out);
   return out;
+}
+
+/** How far a covered face steps back: well under a millimetre, yet more than the depth buffer can mix up. */
+export const SHARED_FACE_STEP = 0.0006;
+
+/**
+ * Two boxes of a different look that share a face (a back panel flush with the sides, a screen flush with its
+ * bezel) would flicker in stripes where they overlap: the depth test can't tell which is in front. The part listed
+ * later covers: the earlier one's face steps back a fraction of a millimetre, so the later one is drawn there.
+ */
+export function settleSharedFaces(parts: ResolvedPart[]) {
+  const look = (p: ResolvedPart) => `${p.color ?? ""}|${p.opacity ?? 1}|${!!p.wireframe}|${!!p.glow}`;
+  const boxes = parts.filter((p) => p.kind === "box" && p.box);
+  const E = 1e-5;
+  boxes.forEach((p, i) => {
+    const a = p.box!;
+    for (const q of boxes.slice(i + 1)) {
+      if (look(p) === look(q)) continue;
+      const b = q.box!;
+      for (let ax = 0; ax < 3; ax++) {
+        const [u, v] = [0, 1, 2].filter((k) => k !== ax) as [number, number];
+        const over = (k: number) => Math.min(a[2 * k + 1]!, b[2 * k + 1]!) - Math.max(a[2 * k]!, b[2 * k]!);
+        if (over(u) <= E || over(v) <= E) continue;
+        for (const side of [0, 1]) {
+          const k = 2 * ax + side;
+          if (Math.abs(a[k]! - b[k]!) > E || a[2 * ax + 1]! - a[2 * ax]! < 3 * SHARED_FACE_STEP) continue;
+          a[k] = r4(a[k]! + (side ? -SHARED_FACE_STEP : SHARED_FACE_STEP));
+        }
+      }
+    }
+    p.at = P([(a[0] + a[1]) / 2, (a[2] + a[3]) / 2, (a[4] + a[5]) / 2]);
+  });
 }
 
 // ---------- placing an element (a piece of furniture) ----------

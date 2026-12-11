@@ -2609,7 +2609,7 @@ export class SalonScene {
     this.setWindowGlow([], [0, 0, 0]);
     this.setWallLight(false);
     // the room materials not in use right now (disposeTree frees the ones in the scene)
-    for (const s of this.surfaces) (this.lambert ? s.std : s.lam)?.dispose();
+    for (const s of this.surfaces) (this.lambertOf(s) ? s.std : s.lam)?.dispose();
     disposeTree(this.scene);
     this.glowTex.dispose();
     this.floorTex.dispose();
@@ -3089,7 +3089,8 @@ export class SalonScene {
     if (std instanceof MeshStandardMaterial) {
       const s = { mesh, std } as (typeof this.surfaces)[number];
       this.surfaces.push(s);
-      if (this.lambert) mesh.material = this.twin(s); // a surface added while the twins are on (a rebuild)
+      if (this.lambert) this.twin(s); // a surface added while the twins are on (a rebuild)
+      if (this.lambertOf(s)) mesh.material = s.lam!;
     }
     return mesh;
   }
@@ -3123,15 +3124,24 @@ export class SalonScene {
     return s.lam;
   }
 
-  private setLambert(on: boolean) {
-    on ||= this.bright;
-    if (on === this.lambert) return;
+  private setLambert(saver: boolean) {
+    const on = saver || this.bright;
+    if (on === this.lambert && saver === this.saverLambert) return;
     this.lambert = on;
+    this.saverLambert = saver;
     for (const s of this.surfaces) {
       if (on) this.twin(s);
-      s.mesh.material = on ? s.lam! : s.std;
+      s.mesh.material = this.lambertOf(s) ? s.lam! : s.std;
     }
     for (const w of this.walls) this.applyFade(w);
+  }
+
+  /** Modo ahorro asked for the twins (the bright room uses them too, without it) */
+  private saverLambert = false;
+
+  /** Whether a surface shows its Lambert twin now: a bright room keeps its glass glossy, so panes still catch the light. */
+  private lambertOf(s: (typeof this.surfaces)[number]): boolean {
+    return this.lambert && (this.saverLambert || !this.glassMats.includes(s.std));
   }
 
   private buildRoom() {
