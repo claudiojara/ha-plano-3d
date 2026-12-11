@@ -1482,7 +1482,7 @@ lectores de pantalla). Tiene tres partes:
   acostarse, levantarse, mover la colita (`wag`), mover la cabeza (`look`, o `idle` si no lo trae), reírse (`laugh`) y
   bostezar (`yawn`). Las que dependen de un clip solo aparecen si su modelo lo trae; el modelo de cajitas camina, da
   vueltas, se sienta y se acuesta.
-- **Programa**: con «Armar un programa» encendido, tocar lugares y acciones los suma en orden (hasta 12 pasos).
+- **Programa**: con «Programar» encendido, tocar lugares y acciones los suma en orden (hasta 12 pasos).
   «Ejecutar» los hace uno tras otro; con «Repetir» vuelve a empezar, durante media hora como máximo. El programa queda
   guardado en ese navegador.
 
