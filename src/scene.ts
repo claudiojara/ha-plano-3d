@@ -606,6 +606,8 @@ export class SalonScene {
 
   /** pets living in the room (residents:); absent = none */
   private residents?: ResidentsLayer;
+  /** decorative motion on (not Modo ahorro, no reduced motion): animated residents fidget and breathe */
+  private residentMotion = true;
   /** seasonal decoration on the table (static) */
   private decor?: { season: Season; d: SeasonDecor };
   /** the roulette's winner: a pawn of its colour on the table (static) */
@@ -808,6 +810,8 @@ export class SalonScene {
   /** Device motion: fans spin only with `spin` (no Modo ahorro, no reduced motion); blinds and doors move with `move`. */
   setDeviceMotion(spin: boolean, move: boolean) {
     this.devices.setMotion(spin, move);
+    this.residentMotion = spin && move;
+    this.residents?.setMotion(this.residentMotion);
     this.requestRender();
   }
 
@@ -1774,6 +1778,7 @@ export class SalonScene {
     }
     if (!this.residents) {
       this.residents = new ResidentsLayer(this.room, () => this.requestRender());
+      this.residents.setMotion(this.residentMotion);
       this.scene.add(this.residents.object);
     }
     this.residents.set(list, spots);

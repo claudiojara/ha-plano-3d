@@ -1429,8 +1429,9 @@ apagadas duermen acurrucadas en su sitio (las luces no disponibles no cuentan, y
 «a oscuras»); si hay alguien en una zona de `presence`, van a la zona ocupada más pequeña (y se quedan mientras siga
 ocupada); si no, descansan donde se sientan las mascotas del Modo vivo (el final de `room.pets`, o el centro). Buscan
 piso libre (no se meten en el sofá) y caminan rodeando los muebles. Solo se mueven cuando cambia eso que miran: una
-caminata corta (0,8–6 s) y luego quietas, sin animación en reposo (0 fps). Sin movimiento (Modo ahorro, movimiento
-reducido) aparecen directamente en su nuevo sitio. Con habitantes, el Modo vivo no hace entrar mascotas (serían dos
+caminata corta (0,8–6 s) y luego quietas, sin animación en reposo (0 fps; un modelo propio con animaciones hace de vez
+en cuando un gesto corto, ver abajo). Sin movimiento (Modo ahorro, movimiento reducido) aparecen directamente en su
+nuevo sitio y quedan quietas. Con habitantes, el Modo vivo no hace entrar mascotas (serían dos
 gatos). Un lector de pantalla oye «Nube duerme · Rocco mira la TV».
 
 ```yaml
@@ -1449,8 +1450,17 @@ residents:                    # o una lista propia (máx. 4)
 
 **Modelo propio** (`glb:`). Una mascota real hecha con un generador de modelos 3D (Tripo, TRELLIS, Hunyuan3D…) vive
 en la sala en vez del modelo de cajitas. El archivo se pide una vez por página (lo comparten todas las tarjetas) y,
-hasta que llega o si no se puede leer, se ve el aspecto de `model`. Es una pose fija, sin esqueleto: se escala a
-`size`, se apoya en el piso, gira hacia donde va y al caminar da saltitos; duerme y se sienta en la misma pose. Conviene
+hasta que llega o si no se puede leer, se ve el aspecto de `model`. Se escala a `size`, se apoya en el piso y gira hacia
+donde va. Sin animaciones es una pose fija: al caminar da saltitos y duerme y se sienta en la misma pose.
+
+**Con animaciones** (un modelo con esqueleto y clips con estos nombres; puede faltar cualquiera): `walk` al caminar (en el
+lugar, la tarjeta lo mueve; se reproduce 2,2× más rápido, al paso de los habitantes), y en reposo una pose quieta
+(el primer cuadro de `idle`) con un gesto corto cada 5–14 s: `wag`, `idle`, `laugh`, `yawn` o `sit` (este, unos
+segundos). Con todo apagado se echa (`lie_down`, sin loop) y duerme (`sleep`, quieta, con una respiración cada 12–22 s);
+al despertar se para con `lie_down` al revés. Solo se dibuja mientras corre uno de esos clips (un temporizador avisa el
+siguiente gesto); sin movimiento queda en la pose de su estado. Cada clip debería mover los mismos huesos (los que no
+mueve quedan como los dejó el anterior). Tripo hace el esqueleto de un cuadrúpedo y su caminar
+(`preset:quadruped:walk`); lo demás hay que animarlo aparte. Conviene
 aligerarlo antes de subirlo: ~20 mil triángulos y textura de 1024 px bastan para una mascota de 30 cm (un modelo de
 Tripo de 125 mil caras pasa de 3,3 MB a ~0,5 MB con `gltf-transform weld`, `simplify --ratio 0.12`, `resize --width
 1024 --height 1024` y `webp`).

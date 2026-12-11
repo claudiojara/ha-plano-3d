@@ -1,24 +1,40 @@
 /**
  * A resident with its own 3D model (`residents[].glb`): the file is fetched once per page (shared by every card
  * and every resident using it) and, until it arrives or if it never does, the built-in look of `model` stands in.
- * The model is a still pose (no rig): it is scaled to `size` (its longest side), stood on the floor and turned to
- * face where the resident heads; while walking it hops a little. Nothing in it is pickable.
+ * It is scaled to `size` (its longest side), stood on the floor and turned to face where the resident heads.
+ * A still model (no animations) hops a little while walking; one with animations (resident-clips.ts) walks,
+ * fidgets at rest and lies down to sleep with them. Nothing in it is pickable.
  */
-import { Box3, Group, Vector3, type Mesh, type Object3D } from "three";
+import { Box3, Group, Vector3, type AnimationClip, type Mesh, type Object3D } from "three";
 import { buildPet, type PetModel3D, type PetPoseIn } from "./live-events";
+import { ClipPlayer, hasResidentClips, type ClipState } from "./resident-clips";
 import { GLB_SIZE, type Resident } from "./residents";
 import { ModelCache } from "./sleigh-model";
 
 type World = (x: number, y: number, z: number) => [number, number, number];
 
-const MODELS = new Map<string, ModelCache<Object3D>>();
+interface Loaded {
+  scene: Object3D;
+  animations: AnimationClip[];
+}
 
-function modelFor(url: string): ModelCache<Object3D> {
+/** A resident's 3D model; `tick`/`busy`/`wakeAt` only when its own model brings animations. */
+export interface ResidentModel3D extends PetModel3D {
+  /** advances its animation to `now` (ms); true when a frame is wanted */
+  tick?(now: number, motion: boolean): boolean;
+  readonly busy?: boolean;
+  readonly wakeAt?: number;
+}
+
+const MODELS = new Map<string, ModelCache<Loaded>>();
+
+function modelFor(url: string): ModelCache<Loaded> {
   let m = MODELS.get(url);
   if (!m) {
     m = new ModelCache(async () => {
       const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
-      return (await new GLTFLoader().loadAsync(url)).scene;
+      const g = await new GLTFLoader().loadAsync(url);
+      return { scene: g.scene, animations: g.animations };
     }, 30_000);
     MODELS.set(url, m);
   }
@@ -38,7 +54,7 @@ export function fitModel(min: [number, number, number], max: [number, number, nu
 }
 
 /** `onReady` is called when the own model replaces the stand-in (the scene draws a frame). */
-export function buildResidentPet(r: Resident, world: World, onReady: () => void): PetModel3D {
+export function buildResidentPet(r: Resident, world: World, onReady: () => void): ResidentModel3D {
   if (!r.glb) return buildPet(r.model, world, r.color);
   const root = new Group();
   let fallback: PetModel3D | undefined = buildPet(r.model, world, r.color);
@@ -48,11 +64,15 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
   let own: Group | undefined;
   let last: { p: PetPoseIn; t?: number } | undefined;
   let gone = false;
+  let player: ClipPlayer | undefined;
+  const stateOf = (p: PetPoseIn): ClipState => (p.state === "walk" ? "walk" : p.state === "sleep" ? "sleep" : "rest");
 
   const place = (p: PetPoseIn, t?: number) => {
     last = { p, t };
     if (!own) return fallback?.place(p, t);
-    own.position.set(...world(p.x, p.y, 0.012 + (p.state === "walk" ? hopHeight(size, p.gait) : 0)));
+    player?.setState(stateOf(p));
+    const hop = p.state === "walk" && !player?.has("walk") ? hopHeight(size, p.gait) : 0;
+    own.position.set(...world(p.x, p.y, 0.012 + hop));
     // room heading (x/y plane) -> rotation about world y; the model faces +z (glTF's front, like the built-in
     // pets and Tripo's models), turned by the resident's own `turn` when it does not
     own.rotation.y = Math.atan2(Math.cos(p.heading), Math.sin(p.heading)) + turn;
@@ -61,9 +81,15 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
   const url = r.glb;
   void modelFor(url)
     .request()
-    .then((scene) => {
-      if (!scene || gone) return;
-      const copy = scene.clone(true);
+    .then(async (loaded) => {
+      if (!loaded || gone) return;
+      const animated = hasResidentClips(loaded.animations);
+      // a rigged model needs its own skeleton per copy: Object3D.clone() would share the bones
+      const copy = animated ? (await import("three/addons/utils/SkeletonUtils.js")).clone(loaded.scene) : loaded.scene.clone(true);
+      if (gone) return;
+      // a skinned mesh is measured with its bones: they need their matrices before the first frame
+      copy.updateMatrixWorld(true);
+      copy.traverse((o) => (o as { skeleton?: { update(): void } }).skeleton?.update());
       const box = new Box3().setFromObject(copy);
       const { scale, offset } = fitModel(box.min.toArray() as [number, number, number], box.max.toArray() as [number, number, number], size);
       copy.scale.setScalar(scale);
@@ -71,8 +97,13 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
       copy.traverse((o) => {
         (o as { raycast?: unknown }).raycast = () => {};
         const mesh = o as Mesh;
-        if (mesh.isMesh) mesh.castShadow = mesh.receiveShadow = false;
+        if (mesh.isMesh) {
+          mesh.castShadow = mesh.receiveShadow = false;
+          // a skinned mesh moves outside its rest bounds: never culled by them
+          if ((mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh) mesh.frustumCulled = false;
+        }
       });
+      if (animated) player = new ClipPlayer(copy, loaded.animations);
       own = new Group();
       own.add(copy);
       root.add(own);
@@ -88,9 +119,18 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
   return {
     root,
     place,
-    // the model's geometry and textures are shared through the page cache: only the stand-in is freed
+    tick: (now, motion) => player?.tick(now, motion) ?? false,
+    get busy() {
+      return player?.busy ?? false;
+    },
+    get wakeAt() {
+      return player?.wakeAt;
+    },
+    // the model's geometry and textures are shared through the page cache: only the stand-in (and the
+    // animation mixer) is freed
     dispose: () => {
       gone = true;
+      player?.dispose();
       fallback?.dispose();
     },
   };

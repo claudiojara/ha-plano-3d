@@ -1,11 +1,12 @@
 /**
  * Three.js side of the residents (residents.ts): one pet model each, standing still at its spot until the
- * card gives it a new one; then a short walk there (a burst of frames) and still again. Without motion
- * (Modo ahorro, reduced motion) it appears at the new spot at once. Everything is freed by dispose().
+ * card gives it a new one; then a short walk there (a burst of frames) and still again. A resident whose own
+ * model brings animations also fidgets at rest and breathes asleep: short bursts of frames, with a timer for
+ * the next one (nothing is drawn in between). Without motion (Modo ahorro, reduced motion) it appears at the
+ * new spot at once and holds still. Everything is freed by dispose().
  */
 import { Group } from "three";
-import type { PetModel3D } from "./live-events";
-import { buildResidentPet } from "./resident-model";
+import { buildResidentPet, type ResidentModel3D } from "./resident-model";
 import type { Resident, Spot, XY } from "./residents";
 import { walkMs, walkPath } from "./residents";
 import type { RoomSpec } from "./room";
@@ -21,7 +22,7 @@ interface Walk {
 
 interface Rig {
   r: Resident;
-  pet: PetModel3D;
+  pet: ResidentModel3D;
   at: Spot;
   walk?: Walk;
 }
@@ -32,6 +33,9 @@ export class ResidentsLayer {
   readonly object = new Group();
   private rigs = new Map<string, Rig>();
   private last = 0;
+  private motion = true;
+  private timer?: ReturnType<typeof setTimeout>;
+  private timerAt = Infinity;
   /** the video mode jumps its clock (back too): the next tick is not held back by the ~30 fps throttle */
   resetThrottle() {
     this.last = -Infinity;
@@ -44,6 +48,13 @@ export class ResidentsLayer {
   ) {}
 
   private world = (x: number, y: number, z: number): [number, number, number] => [x - this.room.size.length / 2, z, y - this.room.size.depth / 2];
+
+  /** Motion on/off (Modo ahorro, reduced motion): off, animated residents hold the pose of their state. */
+  setMotion(on: boolean) {
+    if (this.motion === on) return;
+    this.motion = on;
+    this.onChange();
+  }
 
   /** The residents to show (rebuilt only when the list changes); each starts at `spots[i]`. */
   set(residents: Resident[], spots: Spot[]) {
@@ -100,28 +111,64 @@ export class ResidentsLayer {
     return w.to;
   }
 
-  /** Advances the walks (~30 fps). Keeps the loop alive only while someone walks. */
+  /** Advances the walks and the animations (~30 fps). Keeps the loop alive only while something moves. */
   update(now: number): { draw: boolean; keep: boolean } {
-    let walking = false;
-    for (const rig of this.rigs.values()) if (rig.walk) walking = true;
-    if (!walking) return { draw: false, keep: false };
+    let active = false;
+    for (const rig of this.rigs.values()) if (rig.walk || rig.pet.busy || (rig.pet.tick && (rig.pet.wakeAt ?? Infinity) <= now)) active = true;
+    // a still animated model may still need its first pose (just loaded, motion switched)
+    let posed = false;
+    if (!active) {
+      let busy = false;
+      for (const rig of this.rigs.values()) {
+        if (rig.pet.tick?.(now, this.motion)) posed = true;
+        if (rig.pet.busy) busy = true; // it just started something (lying down, getting up)
+      }
+      if (!busy) this.arm(now);
+      return { draw: posed, keep: busy };
+    }
     if (now - this.last < 33) return { draw: false, keep: true };
     this.last = now;
     let keep = false;
     for (const rig of this.rigs.values()) {
       const w = rig.walk;
-      if (!w) continue;
-      if (now - w.start >= w.ms) {
-        rig.walk = undefined;
-        rig.at = w.to;
-        rig.pet.place({ ...w.to, state: w.to.pose, gait: 0 });
-        continue;
+      if (w) {
+        if (now - w.start >= w.ms) {
+          rig.walk = undefined;
+          rig.at = w.to;
+          rig.pet.place({ ...w.to, state: w.to.pose, gait: 0 });
+        } else {
+          keep = true;
+          const p = this.posOf(rig, now);
+          rig.pet.place({ ...p, state: "walk", gait: ((now - w.start) / 1000) * 9 });
+        }
       }
-      keep = true;
-      const p = this.posOf(rig, now);
-      rig.pet.place({ ...p, state: "walk", gait: ((now - w.start) / 1000) * 9 });
+      rig.pet.tick?.(now, this.motion);
+      if (rig.pet.busy) keep = true;
     }
+    if (!keep) this.arm(now);
     return { draw: true, keep };
+  }
+
+  /** A timer for the next fidget or breath of a still animated resident (asks the scene for a frame then). */
+  private arm(now: number) {
+    if (!this.motion) return this.disarm();
+    let at = Infinity;
+    for (const rig of this.rigs.values()) at = Math.min(at, rig.pet.wakeAt ?? Infinity);
+    if (at === Infinity) return this.disarm();
+    if (this.timer && this.timerAt <= at) return;
+    this.disarm();
+    this.timerAt = at;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.timerAt = Infinity;
+      this.onChange();
+    }, Math.max(0, at - now) + 5);
+  }
+
+  private disarm() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.timerAt = Infinity;
   }
 
   /** Ends every walk at its destination (motion turned off). */
@@ -142,6 +189,7 @@ export class ResidentsLayer {
   }
 
   dispose() {
+    this.disarm();
     for (const rig of this.rigs.values()) rig.pet.dispose();
     this.rigs.clear();
     this.object.clear();
