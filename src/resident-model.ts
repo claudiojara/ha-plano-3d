@@ -24,6 +24,14 @@ export interface ResidentModel3D extends PetModel3D {
   tick?(now: number, motion: boolean): boolean;
   readonly busy?: boolean;
   readonly wakeAt?: number;
+  /** an order from the panel: plays one of its clips now (false when it does not have it, or has not loaded) */
+  perform?(clip: string, o?: { loops?: number; ms?: number }): boolean;
+  /** rest sitting or standing */
+  setSitting?(on: boolean): void;
+  /** an order, lying down or getting up is under way */
+  readonly acting?: boolean;
+  /** the clips its own model brings (empty until it loads, and for the built-in looks) */
+  readonly clips?: string[];
 }
 
 const MODELS = new Map<string, ModelCache<Loaded>>();
@@ -65,6 +73,8 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
   let last: { p: PetPoseIn; t?: number } | undefined;
   let gone = false;
   let player: ClipPlayer | undefined;
+  let sitting = false;
+  let clipNames: string[] = [];
   const stateOf = (p: PetPoseIn): ClipState => (p.state === "walk" ? "walk" : p.state === "sleep" ? "sleep" : "rest");
 
   const place = (p: PetPoseIn, t?: number) => {
@@ -103,7 +113,11 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
           if ((mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh) mesh.frustumCulled = false;
         }
       });
-      if (animated) player = new ClipPlayer(copy, loaded.animations);
+      if (animated) {
+        player = new ClipPlayer(copy, loaded.animations);
+        player.setSitting(sitting);
+        clipNames = loaded.animations.map((c) => c.name).filter((n) => player!.has(n));
+      }
       own = new Group();
       own.add(copy);
       root.add(own);
@@ -125,6 +139,17 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
     },
     get wakeAt() {
       return player?.wakeAt;
+    },
+    perform: (clip, o) => player?.perform(clip, o) ?? false,
+    setSitting: (on) => {
+      sitting = on;
+      player?.setSitting(on);
+    },
+    get acting() {
+      return player?.acting ?? false;
+    },
+    get clips() {
+      return clipNames;
     },
     // the model's geometry and textures are shared through the page cache: only the stand-in (and the
     // animation mixer) is freed

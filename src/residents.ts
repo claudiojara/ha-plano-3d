@@ -219,6 +219,14 @@ export function spotFor(goal: Goal, room: RoomSpec, index: number): Spot {
     const [x0, x1, y0, y1] = goal.zone.area;
     base = [(x0 + x1) / 2, (y0 + y1) / 2];
   } else base = homePoint(room);
+  return restSpot(room, base, index, heading, goal.activity === "sleep" ? "sleep" : "sit", obs);
+}
+
+/**
+ * Where resident number `index` rests near `base`: offset per resident, nudged to a free floor point, facing
+ * `heading` or (null) the room's centre, a little turned per resident.
+ */
+export function restSpot(room: RoomSpec, base: XY, index: number, heading: number | null, pose: Pose, obs = obstacles(room)): Spot {
   const off = OFFSETS[index % OFFSETS.length];
   const p = freeSpot(room, [base[0] + off[0], base[1] + off[1]], obs);
   if (heading === null) {
@@ -227,7 +235,7 @@ export function spotFor(goal: Goal, room: RoomSpec, index: number): Spot {
     heading = Math.atan2(c[1] - p[1], c[0] - p[0]) + index * 0.5;
     if (Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.3) heading = Math.PI / 2 + index * 0.5;
   }
-  return { x: p[0], y: p[1], heading, pose: goal.activity === "sleep" ? "sleep" : "sit" };
+  return { x: p[0], y: p[1], heading, pose };
 }
 
 // ---------- the walk ----------

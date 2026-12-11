@@ -29,6 +29,8 @@ import { DEFAULT_GAMMA, WLED_GAMMA, lightOutput } from "./brightness";
 import { Simulator, mergeStates, routeCall, seedOverlay } from "./simulation";
 import { funParts, type FunParts } from "./fun";
 import { residentGoal, spotFor, type Goal } from "./residents";
+import { actsFor, MANUAL_HOLD_MS, MAX_STEPS, parseProgram, ProgramRunner, residentPlaces, runStep, type Place, type Step } from "./resident-actions";
+import { residentOfPick, residentPickId } from "./residents-scene";
 import { canPaint, restoreCalls, RouletteRun, snapshotLights, spinPlan, type LightSnapshot, type RouletteView } from "./roulette";
 import { seasonShown } from "./season";
 import { awaitingMoment, countdown, dayKey, FINALE_K, formatClock, giftsDuringMoment, giftsFor, SLEIGH_MS, xmasOn, type Countdown, countdownLive, momentFired, musicNow, musicPlaying } from "./xmas";
@@ -198,6 +200,8 @@ const TV_LIGHTS_KEY = "ha-plano-3d:tv-luces";
 /** "1" = this browser hid the readings strip (they show by default) */
 const READINGS_HIDDEN_KEY = "ha-plano-3d:lecturas-ocultas";
 const LIVE_KEY = "ha-plano-3d:vivo";
+/** + a resident's id: the program its panel built in this browser (JSON) */
+const RESIDENT_PROGRAM_KEY = "ha-plano-3d:programa-residente:";
 const LIVE_LIGHTS_KEY = "ha-plano-3d:vivo-luces";
 /** "1" = this browser already interacted with the card (the drag help is not shown again) */
 const HINT_SEEN_KEY = "ha-plano-3d:ayuda-vista";
@@ -510,6 +514,8 @@ export class HaSalon3dCard extends LitElement {
     // a selected light or device the new config no longer has: its panel closes (it would fall through to a light's)
     const sel = this._selected;
     if (sel?.includes(".") && !this._config.lights.some((l) => l.entity === sel) && !this.deviceOf(sel)) this._selected = undefined;
+    const resident = residentOfPick(sel);
+    if (resident && !this._config.residents.some((r) => r.id === resident)) this._selected = undefined;
     // with the Vista menu hidden nobody can change the view options: the YAML defaults apply, not this browser's
     const viewStore = this._config.menu.view ? browserStorage() : null;
     this._ambience = loadAmbience(this._config.ambience, browserStorage());
@@ -1266,6 +1272,7 @@ export class HaSalon3dCard extends LitElement {
     clearTimeout(this.finaleTimer);
     this.xmasTimer = undefined;
     this.syncPanelClock();
+    this.stopResidents();
     this.dropUndo();
     this._print = undefined; // the scene's dispose frees the print job (and the TV)
     this._tv = undefined;
@@ -2492,7 +2499,10 @@ export class HaSalon3dCard extends LitElement {
           <div class="ppoint" aria-hidden="true" hidden></div>
           <div class="dragbri" aria-hidden="true" hidden><span class="dbar"><span class="dfill"></span></span><output></output></div>
           ${this.renderSheet()} ${this.renderSimon()} ${this.renderUndo()}
-          ${this.residentsShown ? html`<p class="sr">${this.residentsText()}</p>` : nothing}
+          ${this.residentsShown
+            ? html`<p class="sr">${this.residentsText()}</p>
+                ${this._config!.residents.map((r) => html`<button class="sr" @click=${() => this.select(residentPickId(r.id))}>${this.t("resident.open", { name: this.residentName(r.id) })}</button>`)}`
+            : nothing}
           ${this._placing
             ? html`<p class="placing" role="status">
                 <span>${this.bold("card.placing", "name", this._placing.name)}</span>
@@ -4287,23 +4297,269 @@ export class HaSalon3dCard extends LitElement {
       scene.setResidents([], []); // nothing to do when there are none
       this.residentsShown = false;
       this.residentGoalNow = undefined;
+      this.stopResidents();
       return;
     }
     const goal = residentGoal({ tvOn: this.tvOnForResidents(), lights: cfg.lights.map((l) => l.entity), presence: cfg.presence, states: this.states }, this.residentGoalNow?.zone?.entity);
     const spots = cfg.residents.map((_, i) => spotFor(goal, cfg.room, i));
     const same = this.residentGoalNow && this.residentGoalNow.activity === goal.activity && this.residentGoalNow.zone?.entity === goal.zone?.entity;
     if (!this.residentsShown) {
+      this.stopResidents(); // a new scene or list: no order carries over
       scene.setResidents(cfg.residents, spots);
       cfg.residents.forEach((r, i) => scene.moveResident(r.id, spots[i], false));
       this.residentsShown = true;
     } else if (!same) {
-      const animate = this.profile.decorativeMotion && !reducedMotion() && this.isShown();
-      cfg.residents.forEach((r, i) => scene.moveResident(r.id, spots[i], animate));
+      const animate = this.residentAnimate();
+      // one obeying its panel stays where it was sent
+      cfg.residents.forEach((r, i) => !this.obeying(r.id) && scene.moveResident(r.id, spots[i], animate));
     }
     if (!same) {
       this.residentGoalNow = goal;
       this._tick++;
     }
+  }
+
+  // ---------- a resident's panel (resident-actions.ts) ----------
+
+  /** per resident: its program, what runs now, and until when it obeys (the states do not move it) */
+  private rctl = new Map<string, { runner: ProgramRunner; program: Step[]; repeat: boolean; building: boolean; until?: number; timer?: ReturnType<typeof setTimeout> }>();
+
+  private residentAnimate(): boolean {
+    return this.profile.decorativeMotion && !reducedMotion() && this.isShown();
+  }
+
+  private residentCtl(id: string) {
+    let c = this.rctl.get(id);
+    if (!c) {
+      let saved: ReturnType<typeof parseProgram>;
+      try {
+        saved = parseProgram(JSON.parse(browserStorage()?.getItem(`${RESIDENT_PROGRAM_KEY}${id}`) ?? "null"));
+      } catch {
+        saved = undefined;
+      }
+      c = { runner: new ProgramRunner(), program: saved?.steps ?? [], repeat: saved?.repeat ?? false, building: false };
+      this.rctl.set(id, c);
+    }
+    return c;
+  }
+
+  private saveProgram(id: string) {
+    const c = this.residentCtl(id);
+    try {
+      browserStorage()?.setItem(`${RESIDENT_PROGRAM_KEY}${id}`, JSON.stringify({ steps: c.program, repeat: c.repeat }));
+    } catch {
+      /* private mode: it lasts this page only */
+    }
+    this._tick++;
+  }
+
+  /** It is doing what its panel said, or waiting a while after that (the states do not move it). */
+  private obeying(id: string): boolean {
+    const c = this.rctl.get(id);
+    return !!c && (c.runner.running || (c.until ?? 0) > Date.now());
+  }
+
+  private residentName(id: string): string {
+    const r = this._config?.residents.find((x) => x.id === id);
+    return r ? (r.name ?? this.t(`live.${r.model}`)) : id;
+  }
+
+  private residentPlaces(): Place[] {
+    const cfg = this._config;
+    return cfg ? residentPlaces(cfg.room, cfg.presence) : [];
+  }
+
+  private placeName(p: Place): string {
+    if (p.kind === "home") return this.t("resident.place_home");
+    if (p.kind === "tv") return this.t("resident.place_tv");
+    if (p.kind === "zone") return zoneLabel(p.name ?? String(this.states[p.zone!]?.attributes.friendly_name ?? p.zone), this.uiLang);
+    return p.name ?? p.id;
+  }
+
+  private stepName(s: Step): string {
+    if ("act" in s) return this.t(`resident.act_${s.act}`);
+    const p = this.residentPlaces().find((x) => x.id === s.go);
+    return this.t("resident.step_go", { place: p ? this.placeName(p) : "?" });
+  }
+
+  /** Runs steps now (a single order is a one-step program); ends whatever it was doing. */
+  private async runResident(id: string, steps: Step[], repeat: boolean) {
+    const cfg = this._config;
+    const index = cfg?.residents.findIndex((r) => r.id === id) ?? -1;
+    if (!cfg || index < 0 || !this.scene || !steps.length) return;
+    this.markInteracted();
+    const c = this.residentCtl(id);
+    clearTimeout(c.timer);
+    c.until = undefined;
+    const places = this.residentPlaces();
+    const driver = {
+      at: () => this.scene?.residentInfo(id)?.at,
+      clips: () => this.scene?.residentInfo(id)?.clips ?? [],
+      command: (cmd: Parameters<NonNullable<typeof this.scene>["commandResident"]>[1]) => this.scene?.commandResident(id, cmd, this.residentAnimate()) ?? Promise.resolve(),
+    };
+    // without motion every step is instant: a program runs once
+    const done = await c.runner.run(steps, repeat && this.residentAnimate(), (s, live) => runStep(s, driver, { room: cfg.room, places, index, rand: Math.random, live }), () => this._tick++);
+    if (!done) return;
+    c.until = Date.now() + MANUAL_HOLD_MS;
+    c.timer = setTimeout(() => this.freeResident(id), MANUAL_HOLD_MS);
+    this._tick++;
+  }
+
+  /** «Detener»: the program ends where it is; it still waits a while before the states move it. */
+  private stopResident(id: string) {
+    const c = this.residentCtl(id);
+    c.runner.stop();
+    clearTimeout(c.timer);
+    c.until = Date.now() + MANUAL_HOLD_MS;
+    c.timer = setTimeout(() => this.freeResident(id), MANUAL_HOLD_MS);
+    this._tick++;
+  }
+
+  /** «Que haga lo suyo»: back to what the states say (it gets up first if it lies down). */
+  private async freeResident(id: string) {
+    const c = this.rctl.get(id);
+    if (!c) return;
+    c.runner.stop();
+    clearTimeout(c.timer);
+    c.timer = c.until = undefined;
+    this._tick++;
+    const cfg = this._config;
+    const scene = this.scene;
+    const goal = this.residentGoalNow;
+    const index = cfg?.residents.findIndex((r) => r.id === id) ?? -1;
+    if (!cfg || !scene || !goal || index < 0) return;
+    const animate = this.residentAnimate();
+    await scene.commandResident(id, { sit: false }, animate);
+    const spot = spotFor(goal, cfg.room, index);
+    const at = scene.residentInfo(id)?.at;
+    if (at?.pose === "sleep" && spot.pose !== "sleep") await scene.commandResident(id, { go: { ...at, pose: "sit" } }, animate);
+    if (!this.obeying(id)) scene.moveResident(id, spot, animate);
+  }
+
+  private stopResidents() {
+    for (const c of this.rctl.values()) {
+      c.runner.stop();
+      clearTimeout(c.timer);
+      c.timer = c.until = undefined;
+    }
+  }
+
+  /** A place or an order tapped: added to the program while building one, else done now. */
+  private residentTap(id: string, step: Step) {
+    const c = this.residentCtl(id);
+    if (!c.building) return void this.runResident(id, [step], false);
+    if (c.program.length >= MAX_STEPS) return;
+    c.program = [...c.program, step];
+    this.saveProgram(id);
+  }
+
+  /** The panel of a resident (tap it in the room): places, orders, the program. */
+  private renderResidentPanel(id: string) {
+    const cfg = this._config;
+    const r = cfg?.residents.find((x) => x.id === id);
+    if (!cfg || !r) return nothing;
+    const c = this.residentCtl(id);
+    const name = this.residentName(id);
+    const run = c.runner;
+    const runningProgram = run.running && run.steps === c.program;
+    const now = run.running && run.current !== undefined ? run.steps![run.current] : undefined;
+    const g = this.residentGoalNow;
+    const state = run.running
+      ? runningProgram || (run.steps?.length ?? 0) > 1
+        ? this.t("resident.state_program", { n: (run.current ?? 0) + 1, total: run.steps!.length })
+        : this.t("resident.state_doing", { step: now ? this.stepName(now) : "" })
+      : this.obeying(id)
+        ? this.t("resident.state_waiting")
+        : g
+          ? this.t(`resident.state_${g.activity}`, { zone: g.zone ? zoneLabel(g.zone.name ?? this.states[g.zone.entity]?.attributes.friendly_name ?? g.zone.entity, this.uiLang) : "" })
+          : "";
+    const acts = actsFor(this.scene?.residentInfo(id)?.clips ?? []);
+    const isNow = (s: Step) => !!now && !runningProgram && JSON.stringify(now) === JSON.stringify(s);
+    const tile = (icon: string, label: string, step: Step) =>
+      this.tile({
+        icon,
+        name: label,
+        label: c.building ? this.t("resident.add_step", { step: this.stepName(step) }) : undefined,
+        cls: `visual ${isNow(step) ? "on running" : ""}`,
+        tag: isNow(step) ? this.t("card.running") : undefined,
+        disabled: c.building && c.program.length >= MAX_STEPS,
+        onClick: () => this.residentTap(id, step),
+      });
+    const placeIcon = (p: Place) => (p.kind === "home" ? "mdi:home-heart" : p.kind === "tv" ? "mdi:television" : p.kind === "zone" ? "mdi:motion-sensor" : "mdi:map-marker");
+    return html`
+      <section class="panel resident" role="dialog" aria-modal="false" aria-labelledby="panel-title" tabindex="-1" @keydown=${this.onPanelKey}>
+        ${this.header({ icon: r.model === "cat" ? "mdi:cat" : "mdi:dog", color: r.color ? rgbCss(r.color) : "#e8c27a", name, state })}
+        <div class="msec" role="group" aria-labelledby="sec-rgo">
+          <p class="mh" id="sec-rgo">${this.t("resident.go")}</p>
+          <div class="mgrid">${this.residentPlaces().map((p) => tile(placeIcon(p), this.placeName(p), { go: p.id }))}</div>
+        </div>
+        <div class="msec" role="group" aria-labelledby="sec-racts">
+          <p class="mh" id="sec-racts">${this.t("resident.acts")}</p>
+          <div class="mgrid">${acts.map((a) => tile(a.icon, this.t(`resident.act_${a.id}`), { act: a.id }))}</div>
+        </div>
+        <div class="msec" role="group" aria-labelledby="sec-rprog">
+          <p class="mh" id="sec-rprog">${this.t("resident.program")}</p>
+          <div class="mgrid">
+            ${this.toggleTile("mdi:playlist-plus", this.t("resident.build"), c.building, () => {
+              c.building = !c.building;
+              this._tick++;
+            })}
+          </div>
+          ${c.program.length
+            ? html`<ol class="rprog" aria-label=${this.t("resident.program_of", { name })}>
+                  ${c.program.map(
+                    (s, i) => html`<li class=${runningProgram && run.current === i ? "now" : ""} aria-current=${runningProgram && run.current === i ? "step" : nothing}>
+                      <span class="rstep">${this.stepName(s)}</span>
+                      <button
+                        class="rx"
+                        aria-label=${this.t("resident.remove_step", { n: i + 1, step: this.stepName(s) })}
+                        title=${this.t("resident.remove")}
+                        ?disabled=${runningProgram}
+                        @click=${() => {
+                          c.program = c.program.filter((_, k) => k !== i);
+                          this.saveProgram(id);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </li>`,
+                  )}
+                </ol>
+                <div class="mrow">
+                  <button class="chip ${runningProgram ? "" : "on"}" @click=${() => this.runResident(id, c.program, c.repeat)}>${this.t(runningProgram ? "resident.restart" : "resident.run")}</button>
+                  <button
+                    class="chip ${c.repeat ? "on" : ""}"
+                    aria-pressed=${c.repeat ? "true" : "false"}
+                    @click=${() => {
+                      c.repeat = !c.repeat;
+                      this.saveProgram(id);
+                    }}
+                  >
+                    ${this.t("resident.repeat")}
+                  </button>
+                  <button
+                    class="chip"
+                    ?disabled=${runningProgram}
+                    @click=${() => {
+                      c.program = [];
+                      this.saveProgram(id);
+                    }}
+                  >
+                    ${this.t("resident.clear")}
+                  </button>
+                </div>`
+            : nothing}
+          <p class="fxhint">${this.t(c.building ? "resident.build_help" : c.program.length ? "resident.program_help" : "resident.program_empty")}</p>
+        </div>
+        ${run.running || this.obeying(id)
+          ? html`<div class="mrow">
+                ${run.running ? html`<button class="chip" @click=${() => this.stopResident(id)}>${this.t("resident.stop")}</button>` : nothing}
+                <button class="chip" @click=${() => this.freeResident(id)}>${this.t("resident.free")}</button>
+              </div>
+              <p class="fxhint">${this.t("resident.free_help")}</p>`
+          : nothing}
+      </section>
+    `;
   }
 
   /** «Nube duerme · Rocco mira la TV», for screen readers (the 3D shows it). */
@@ -5152,6 +5408,8 @@ export class HaSalon3dCard extends LitElement {
     if (entity === "tv") return this.renderTvPanel();
     if (entity === "printer") return this.renderPrinterPanel();
     if (entity === "group") return this.renderGroupPanel();
+    const resident = residentOfPick(entity);
+    if (resident) return this.renderResidentPanel(resident);
     const win = windowById(this.windows, entity);
     if (win) return this.renderWindowPanel(win);
     const device = this.deviceOf(entity);
@@ -6903,6 +7161,45 @@ export class HaSalon3dCard extends LitElement {
     }
     .panel .msec .fxhint {
       margin: 2px 10px 0;
+    }
+    /* a resident's program: numbered steps, the one running in the accent */
+    .rprog {
+      margin: 4px 10px 6px;
+      padding: 0 0 0 22px;
+      font: 500 13px/1.3 system-ui, sans-serif;
+    }
+    .rprog li {
+      padding: 2px 0;
+    }
+    .rprog li > * {
+      vertical-align: middle;
+    }
+    .rprog li.now {
+      color: var(--s3d-accent);
+      font-weight: 700;
+    }
+    .rprog .rx {
+      margin-left: 6px;
+      width: 26px;
+      height: 26px;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: #8f8b84;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .rprog .rx:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f1efea;
+    }
+    .rprog .rx:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+    .panel.resident .mrow {
+      flex-wrap: wrap;
+      margin: 8px 6px 0;
     }
     .plink {
       margin: 10px -4px 0;

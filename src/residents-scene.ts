@@ -4,11 +4,17 @@
  * model brings animations also fidgets at rest and breathes asleep: short bursts of frames, with a timer for
  * the next one (nothing is drawn in between). Without motion (Modo ahorro, reduced motion) it appears at the
  * new spot at once and holds still. Everything is freed by dispose().
+ *
+ * Each resident has an invisible hit sphere that follows it (pick id `resident:<id>`, opens its panel), and takes
+ * orders from that panel (`command`): walk somewhere, turn round in place, play a clip, sit. The promise each
+ * order returns settles when the resident has finished it, so a program runs its steps one after the other.
  */
-import { Group } from "three";
+import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from "three";
+import type { PetPoseIn } from "./live-events";
+import type { ResidentCommand } from "./resident-actions";
 import { buildResidentPet, type ResidentModel3D } from "./resident-model";
 import type { Resident, Spot, XY } from "./residents";
-import { walkMs, walkPath } from "./residents";
+import { GLB_SIZE, walkMs, walkPath } from "./residents";
 import type { RoomSpec } from "./room";
 
 interface Walk {
@@ -20,12 +26,33 @@ interface Walk {
   to: Spot;
 }
 
+interface Spin {
+  start: number;
+  ms: number;
+  from: number;
+  turns: number;
+}
+
 interface Rig {
   r: Resident;
   pet: ResidentModel3D;
   at: Spot;
   walk?: Walk;
+  spin?: Spin;
+  hit: Mesh;
+  hitZ: number;
+  /** orders waiting for the resident to finish what it is doing */
+  waiters: (() => void)[];
 }
+
+export type { ResidentCommand };
+
+/** The pick id of a resident's hit sphere, and back. */
+export const residentPickId = (id: string) => `resident:${id}`;
+export const residentOfPick = (pick: string | undefined): string | undefined => (pick?.startsWith("resident:") ? pick.slice(9) : undefined);
+
+/** One turn in place takes this long (ms). */
+export const SPIN_TURN_MS = 1100;
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
@@ -62,18 +89,80 @@ export class ResidentsLayer {
     const want = new Map(residents.map((r) => [r.id, r]));
     for (const [id, rig] of this.rigs) {
       if (want.has(id) && key(want.get(id)!) === key(rig.r)) continue;
-      this.object.remove(rig.pet.root);
-      rig.pet.dispose();
+      this.drop(rig);
       this.rigs.delete(id);
     }
     residents.forEach((r, i) => {
       if (this.rigs.has(r.id)) return;
       const pet = buildResidentPet(r, this.world, () => this.onChange());
       const at = spots[i];
-      pet.place({ ...at, state: at.pose, gait: 0 });
-      this.object.add(pet.root);
-      this.rigs.set(r.id, { r, pet, at });
+      const radius = Math.max(0.18, (r.size ?? GLB_SIZE[r.model]) * 0.7);
+      const hit = new Mesh(new SphereGeometry(radius, 12, 8), new MeshBasicMaterial({ visible: false }));
+      hit.userData.entity = residentPickId(r.id);
+      const rig: Rig = { r, pet, at, hit, hitZ: radius * 0.75, waiters: [] };
+      this.put(rig, { ...at, state: at.pose, gait: 0 });
+      this.object.add(pet.root, hit);
+      this.rigs.set(r.id, rig);
     });
+  }
+
+  private drop(rig: Rig) {
+    this.object.remove(rig.pet.root, rig.hit);
+    rig.pet.dispose();
+    rig.hit.geometry.dispose();
+    (rig.hit.material as MeshBasicMaterial).dispose();
+    this.release(rig);
+  }
+
+  /** Places the model and its hit sphere. */
+  private put(rig: Rig, p: PetPoseIn, t?: number) {
+    rig.pet.place(p, t);
+    rig.hit.position.set(...this.world(p.x, p.y, rig.hitZ));
+  }
+
+  /** The residents' hit spheres (the scene raycasts them with the fixtures). */
+  hits(): Mesh[] {
+    return [...this.rigs.values()].map((r) => r.hit);
+  }
+
+  /** Where a resident is (or is walking to), and the clips its own model brings. */
+  info(id: string): { at: Spot; clips: string[] } | undefined {
+    const rig = this.rigs.get(id);
+    return rig && { at: rig.walk?.to ?? rig.at, clips: rig.pet.clips ?? [] };
+  }
+
+  /**
+   * An order from the panel; the promise settles when the resident has done it (at once without motion, or when
+   * it is removed). `animate` false: it walks nowhere (it appears there) and does not turn round.
+   */
+  command(id: string, cmd: ResidentCommand, animate: boolean, now: number): Promise<void> {
+    const rig = this.rigs.get(id);
+    if (!rig) return Promise.resolve();
+    if ("go" in cmd) this.go(id, cmd.go, animate, now);
+    else if ("spin" in cmd) {
+      if (animate && this.motion) {
+        const at = rig.walk ? this.posOf(rig, now) : rig.at;
+        rig.walk = undefined;
+        rig.at = { ...at, pose: "sit" };
+        rig.spin = { start: now, ms: SPIN_TURN_MS * cmd.spin, from: at.heading, turns: cmd.spin };
+      }
+    } else if ("perform" in cmd) rig.pet.perform?.(cmd.perform, { loops: cmd.loops, ms: cmd.ms });
+    else rig.pet.setSitting?.(cmd.sit);
+    const done = new Promise<void>((res) => rig.waiters.push(res));
+    this.flush();
+    return done;
+  }
+
+  private idle = (rig: Rig) => !rig.walk && !rig.spin && !rig.pet.acting;
+
+  /** Settles the orders of every resident that has finished. */
+  private flush() {
+    for (const rig of this.rigs.values()) if (rig.waiters.length && this.idle(rig)) this.release(rig);
+  }
+
+  private release(rig: Rig) {
+    const w = rig.waiters.splice(0);
+    for (const res of w) res();
   }
 
   /** Sends a resident to `to`: walking there (`animate`) or straight away. Returns true if anything changed. */
@@ -83,11 +172,12 @@ export class ResidentsLayer {
     const target = rig.walk?.to ?? rig.at;
     if (target.x === to.x && target.y === to.y && target.pose === to.pose && target.heading === to.heading) return false;
     const from = rig.walk ? this.posOf(rig, now) : rig.at;
+    rig.spin = undefined;
     const dist = Math.hypot(to.x - from.x, to.y - from.y);
     if (!animate || dist < 0.05) {
       rig.walk = undefined;
       rig.at = to;
-      rig.pet.place({ ...to, state: to.pose, gait: 0 });
+      this.put(rig, { ...to, state: to.pose, gait: 0 });
       return true;
     }
     const path = walkPath(this.room, [from.x, from.y], [to.x, to.y]);
@@ -114,7 +204,7 @@ export class ResidentsLayer {
   /** Advances the walks and the animations (~30 fps). Keeps the loop alive only while something moves. */
   update(now: number): { draw: boolean; keep: boolean } {
     let active = false;
-    for (const rig of this.rigs.values()) if (rig.walk || rig.pet.busy || (rig.pet.tick && (rig.pet.wakeAt ?? Infinity) <= now)) active = true;
+    for (const rig of this.rigs.values()) if (rig.walk || rig.spin || rig.pet.busy || rig.pet.acting || (rig.pet.tick && (rig.pet.wakeAt ?? Infinity) <= now)) active = true;
     // a still animated model may still need its first pose (just loaded, motion switched)
     let posed = false;
     if (!active) {
@@ -124,6 +214,7 @@ export class ResidentsLayer {
         if (rig.pet.busy) busy = true; // it just started something (lying down, getting up)
       }
       if (!busy) this.arm(now);
+      this.flush();
       return { draw: posed, keep: busy };
     }
     if (now - this.last < 33) return { draw: false, keep: true };
@@ -135,17 +226,29 @@ export class ResidentsLayer {
         if (now - w.start >= w.ms) {
           rig.walk = undefined;
           rig.at = w.to;
-          rig.pet.place({ ...w.to, state: w.to.pose, gait: 0 });
+          this.put(rig, { ...w.to, state: w.to.pose, gait: 0 });
         } else {
           keep = true;
           const p = this.posOf(rig, now);
-          rig.pet.place({ ...p, state: "walk", gait: ((now - w.start) / 1000) * 9 });
+          this.put(rig, { ...p, state: "walk", gait: ((now - w.start) / 1000) * 9 });
+        }
+      }
+      const sp = rig.spin;
+      if (sp) {
+        const k = (now - sp.start) / sp.ms;
+        if (k >= 1) {
+          rig.spin = undefined;
+          this.put(rig, { ...rig.at, state: rig.at.pose, gait: 0 });
+        } else {
+          keep = true;
+          this.put(rig, { ...rig.at, heading: sp.from + smooth(k) * sp.turns * Math.PI * 2, state: "walk", gait: ((now - sp.start) / 1000) * 9 });
         }
       }
       rig.pet.tick?.(now, this.motion);
-      if (rig.pet.busy) keep = true;
+      if (rig.pet.busy || rig.pet.acting) keep = true;
     }
     if (!keep) this.arm(now);
+    this.flush();
     return { draw: true, keep };
   }
 
@@ -171,16 +274,18 @@ export class ResidentsLayer {
     this.timerAt = Infinity;
   }
 
-  /** Ends every walk at its destination (motion turned off). */
+  /** Ends every walk at its destination and every turn round (motion turned off). */
   settle(): boolean {
     let any = false;
     for (const rig of this.rigs.values()) {
-      if (!rig.walk) continue;
-      rig.at = rig.walk.to;
+      if (!rig.walk && !rig.spin) continue;
+      if (rig.walk) rig.at = rig.walk.to;
       rig.walk = undefined;
-      rig.pet.place({ ...rig.at, state: rig.at.pose, gait: 0 });
+      rig.spin = undefined;
+      this.put(rig, { ...rig.at, state: rig.at.pose, gait: 0 });
       any = true;
     }
+    this.flush();
     return any;
   }
 
@@ -190,7 +295,7 @@ export class ResidentsLayer {
 
   dispose() {
     this.disarm();
-    for (const rig of this.rigs.values()) rig.pet.dispose();
+    for (const rig of this.rigs.values()) this.drop(rig);
     this.rigs.clear();
     this.object.clear();
   }

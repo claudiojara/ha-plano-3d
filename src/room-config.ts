@@ -300,6 +300,16 @@ export function resolveRoom(cfg: unknown): RoomSpec {
       if (room.views.findIndex((w) => w.id === v.id) !== i) throw new Error(`${where(`views[${i}].id`)} "${v.id}" is repeated (each view needs its own id)`);
     });
   }
+  if (cfg.places !== undefined) {
+    const msg = `${where("places")} must be a list of { name, at: [x, y] } (where the residents can be sent, inside the room)`;
+    if (!Array.isArray(cfg.places) || cfg.places.length > 16) throw new Error(`${msg}, at most 16`);
+    room.places = cfg.places.map((pl, i) => {
+      if (!obj(pl) || typeof pl.name !== "string" || !pl.name.trim() || !isXY(pl.at)) throw new Error(`${where(`places[${i}]`)}: ${msg}`);
+      const [x, y] = pl.at;
+      if (x < 0 || x > room.size.length || y < 0 || y > room.size.depth) throw new Error(`${where(`places[${i}].at`)} must be inside the room (0..${room.size.length}, 0..${room.size.depth})`);
+      return { name: pl.name.trim(), at: [x, y] as [number, number] };
+    });
+  }
   if (cfg.printer !== undefined) room.printer = resolvePrinter(cfg.printer, room);
   if (cfg.shelf !== undefined) {
     const msg = `${where("shelf")} must be a list of { box: [x0, x1, y0, y1, z0, z1], stacks_only: true? } (bookcase cells filled with board-game boxes)`;

@@ -110,6 +110,8 @@ export interface RoomSpec {
   camera: { target: [number, number, number]; dirWide: [number, number, number]; dirTall: [number, number, number]; radius: number; fit?: "room" };
   /** "Vistas" presets */
   views: ViewPreset[];
+  /** places a resident can be sent to from its panel (the views' targets when omitted) */
+  places?: { name: string; at: [number, number] }[];
   tv?: TvSpot;
   /** dining table top (board games, the pumpkin's height) */
   table?: RoomPosition;

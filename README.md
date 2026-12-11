@@ -1462,8 +1462,8 @@ donde va. Sin animaciones es una pose fija: al caminar da saltitos y duerme y se
 
 **Con animaciones** (un modelo con esqueleto y clips con estos nombres; puede faltar cualquiera): `walk` al caminar (en el
 lugar, la tarjeta lo mueve; se reproduce 2,2× más rápido, al paso de los habitantes), y en reposo una pose quieta
-(el primer cuadro de `idle`) con un gesto corto cada 5–14 s: `wag`, `idle`, `laugh`, `yawn` o `sit` (este, unos
-segundos). Con todo apagado se echa (`lie_down`, sin loop) y duerme (`sleep`, quieta, con una respiración cada 12–22 s);
+(el primer cuadro de `idle`) con un gesto corto cada 5–14 s: `wag`, `idle`, `laugh`, `yawn`, `look` (mira a los lados) o
+`sit` (este, unos segundos). Con todo apagado se echa (`lie_down`, sin loop) y duerme (`sleep`, quieta, con una respiración cada 12–22 s);
 al despertar se para con `lie_down` al revés. Solo se dibuja mientras corre uno de esos clips (un temporizador avisa el
 siguiente gesto); sin movimiento queda en la pose de su estado. Cada clip debería mover los mismos huesos (los que no
 mueve quedan como los dejó el anterior). Tripo hace el esqueleto de un cuadrúpedo y su caminar
@@ -1471,6 +1471,32 @@ mueve quedan como los dejó el anterior). Tripo hace el esqueleto de un cuadrúp
 aligerarlo antes de subirlo: ~20 mil triángulos y textura de 1024 px bastan para una mascota de 30 cm (un modelo de
 Tripo de 125 mil caras pasa de 3,3 MB a ~0,5 MB con `gltf-transform weld`, `simplify --ratio 0.12`, `resize --width
 1024 --height 1024` y `webp`).
+
+**Su panel** (tocar al habitante en la sala; con teclado, el botón oculto «Acciones de Nube» después del texto para
+lectores de pantalla). Tiene tres partes:
+
+- **Ir a**: «Su lugar» (donde descansa), «Frente a la TV» y los lugares de la sala. Son los de `room.places` o, si no
+  hay, los objetivos de las vistas con nombre («Living», «Comedor»…). Al final van las zonas de `presence`. Un lugar a
+  menos de 60 cm de otro anterior no se repite.
+- **Acciones**: pasear (tres puntos libres de la sala y de vuelta), dar vueltas (dos, en el lugar), sentarse,
+  acostarse, levantarse, mover la colita (`wag`), mover la cabeza (`look`, o `idle` si no lo trae), reírse (`laugh`) y
+  bostezar (`yawn`). Las que dependen de un clip solo aparecen si su modelo lo trae; el modelo de cajitas camina, da
+  vueltas, se sienta y se acuesta.
+- **Programa**: con «Armar un programa» encendido, tocar lugares y acciones los suma en orden (hasta 12 pasos).
+  «Ejecutar» los hace uno tras otro; con «Repetir» vuelve a empezar, durante media hora como máximo. El programa queda
+  guardado en ese navegador.
+
+Mientras obedece, los estados (TV, luces, presencia) no lo mueven. Vuelve a lo suyo 10 minutos después de la última
+orden, o al tocar «Que haga lo suyo»; si estaba acostado, primero se para. Sin movimiento (Modo ahorro, movimiento
+reducido) cada paso es instantáneo: aparece en el lugar o toma la pose, y un programa corre una sola vez. Todo es solo
+del dibujo: nada va a Home Assistant.
+
+```yaml
+room:
+  places:                     # opcional; adónde se puede mandar a los habitantes (máx. 16)
+    - { name: Comedor, at: [6.9, 2.2] }   # [x, y] en metros dentro de la sala
+    - { name: Ludoteca, at: [8.2, 2.2] }
+```
 
 Se decidió una clave nueva (`residents:`) y no meterlos en `live:` porque son otra cosa: el Modo vivo es un
 interruptor por navegador, apagado por defecto y con eventos al azar que empiezan y terminan; los habitantes son

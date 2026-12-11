@@ -62,7 +62,7 @@ import { averageColor, drawShow, TV_SHOWS } from "./tv-shows";
 import { CAMERA_TV_ID } from "./tv-camera";
 import { REAL_TV_ID } from "./tv-media";
 import { createLiveEvent, type LiveEffect } from "./live-events";
-import { ResidentsLayer } from "./residents-scene";
+import { ResidentsLayer, type ResidentCommand } from "./residents-scene";
 import type { Resident, Spot } from "./residents";
 import { createSeasonDecor, type SeasonDecor } from "./season-scene";
 import type { Season } from "./season";
@@ -1806,6 +1806,18 @@ export class SalonScene {
     if (this.residents?.go(id, to, animate, this.now())) this.requestRender();
   }
 
+  /** An order from a resident's panel (residents-scene.ts); settles when the resident has done it. */
+  commandResident(id: string, cmd: ResidentCommand, animate: boolean): Promise<void> {
+    const done = this.residents?.command(id, cmd, animate, this.now()) ?? Promise.resolve();
+    this.requestRender();
+    return done;
+  }
+
+  /** Where a resident is (or is walking to) and the clips its own model brings. */
+  residentInfo(id: string) {
+    return this.residents?.info(id);
+  }
+
   /** Motion turned off: walks end at their destination. */
   settleResidents() {
     if (this.residents?.settle()) this.requestRender();
@@ -3042,6 +3054,7 @@ export class SalonScene {
     const targets = [...this.rigs.values()].map((r) => r.hit).concat(this.devices.hits());
     if (this.tvHit) targets.push(this.tvHit);
     if (this.printerHit) targets.push(this.printerHit);
+    if (this.residents) targets.push(...this.residents.hits());
     const hits = this.raycaster.intersectObjects(targets, false);
     if (hits.length) return hits[0].object.userData.entity as string;
     // a window on a cut-away wall, when nothing in the room is under the pointer

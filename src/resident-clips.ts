@@ -5,12 +5,16 @@
  * sleeps it lies down (`lie_down`) and sleeps (`sleep`), breathing now and then; it gets up playing `lie_down`
  * backwards. Frames are only needed while one of those plays: in between nothing is redrawn, and `wakeAt` says
  * when the next one is due. Without motion (Modo ahorro, reduced motion) it just holds the pose of its state.
+ *
+ * The resident's panel also gives orders: `perform` plays one clip now (once it is up), `setSitting` makes it
+ * rest sitting (the still pose is the first frame of `sit`, and its only fidget is `sit` itself), and `acting`
+ * stays true until an order, lying down or getting up has finished.
  */
 import { AnimationMixer, LoopOnce, LoopRepeat, type AnimationAction, type AnimationClip, type Object3D } from "three";
 
 export type ClipState = "rest" | "walk" | "sleep";
 
-export const CLIP_NAMES = ["walk", "idle", "wag", "laugh", "yawn", "sit", "lie_down", "sleep"] as const;
+export const CLIP_NAMES = ["walk", "idle", "wag", "laugh", "yawn", "look", "sit", "lie_down", "sleep"] as const;
 
 /** Tripo's quadruped walk steps slowly for a puppy crossing the room at the residents' pace: played this much faster. */
 export const WALK_TIME_SCALE = 2.2;
@@ -22,6 +26,7 @@ const FIDGETS: { clip: string; weight: number; loops: number; holdMs?: [number, 
   { clip: "idle", weight: 3, loops: 1 },
   { clip: "laugh", weight: 1.5, loops: 1 },
   { clip: "yawn", weight: 1.5, loops: 1 },
+  { clip: "look", weight: 2, loops: 1 },
   { clip: "sit", weight: 2, loops: 1, holdMs: [6000, 11000] },
 ];
 
@@ -49,7 +54,7 @@ export function hasResidentClips(clips: AnimationClip[]): boolean {
 
 type Phase =
   | { kind: "hold"; clip: string } // a still pose (paused at its first frame)
-  | { kind: "play"; clip: string; until: number; then: "hold" } // a fidget or a breath
+  | { kind: "play"; clip: string; until: number; then: "hold"; ordered?: boolean } // a fidget, a breath or an order
   | { kind: "walk" }
   | { kind: "lying"; until: number } // lie_down forwards
   | { kind: "rising"; until: number }; // lie_down backwards
@@ -62,6 +67,9 @@ export class ClipPlayer {
   private target: ClipState = "rest";
   private next = 0; // ms: next fidget/breath
   private lastNow?: number;
+  /** an order waiting to start (it starts once the resident is up and not walking) */
+  private pending?: { clip: string; loops: number; ms?: number };
+  private sitting = false;
 
   constructor(
     root: Object3D,
@@ -81,10 +89,34 @@ export class ClipPlayer {
     this.target = state;
   }
 
+  /**
+   * An order: play `clip` now (`loops` times, or for `ms`), then back to the still pose. It waits while the
+   * resident walks, is asleep (getting up first when the card wakes it) or lies down. False when the model
+   * does not have that clip.
+   */
+  perform(clip: string, o: { loops?: number; ms?: number } = {}): boolean {
+    if (!this.has(clip)) return false;
+    this.pending = { clip, loops: o.loops ?? 1, ms: o.ms };
+    return true;
+  }
+
+  /** Rest sitting (true) or standing (false). */
+  setSitting(on: boolean) {
+    if (this.sitting === on) return;
+    this.sitting = on;
+    if (this.phase?.kind === "hold" && this.target === "rest") this.phase = undefined; // the new still pose on the next tick
+  }
+
+  /** An order, lying down or getting up is under way (the panel waits for it before the next step). */
+  get acting(): boolean {
+    const k = this.phase?.kind;
+    return !!this.pending || k === "lying" || k === "rising" || (k === "play" && !!(this.phase as { ordered?: boolean }).ordered);
+  }
+
   /** Busy: a clip is running (frames wanted until it ends). */
   get busy(): boolean {
     const k = this.phase?.kind;
-    return k === "walk" || k === "play" || k === "lying" || k === "rising" || (this.lastNow ?? 0) < this.fadeEnd;
+    return k === "walk" || k === "play" || k === "lying" || k === "rising" || (this.lastNow ?? 0) < this.fadeEnd || (!!this.pending && this.target === "rest");
   }
 
   private fadeEnd = 0; // ms: a crossfade runs until then (frames wanted even towards a still pose)
@@ -120,7 +152,7 @@ export class ClipPlayer {
 
   /** The still pose of the target state (first frame of idle / sleep). */
   private hold(now: number, fade = FADE) {
-    const clip = this.target === "sleep" ? (this.has("sleep") ? "sleep" : "lie_down") : this.has("idle") ? "idle" : "walk";
+    const clip = this.target === "sleep" ? (this.has("sleep") ? "sleep" : "lie_down") : this.sitting && this.has("sit") ? "sit" : this.has("idle") ? "idle" : "walk";
     if (this.target === "sleep" && !this.has("sleep")) {
       // no sleep clip: the last frame of lie_down
       this.switchTo(clip, { paused: true, fade });
@@ -150,9 +182,10 @@ export class ClipPlayer {
 
   private stillKey?: string;
   private still(): boolean {
-    const key = this.target === "sleep" ? "sleep" : "rest";
+    this.pending = undefined; // no orders without motion: it just takes the pose
+    const key = `${this.target === "sleep" ? "sleep" : "rest"}${this.sitting ? "-sit" : ""}`;
     if (this.stillKey === key && this.phase?.kind === "hold") return false;
-    this.target = key === "sleep" ? "sleep" : "rest";
+    this.target = this.target === "sleep" ? "sleep" : "rest";
     this.hold(0, 0);
     this.stillKey = key;
     this.mixer.update(0);
@@ -162,7 +195,8 @@ export class ClipPlayer {
   private step(now: number) {
     this.stillKey = undefined;
     const p = this.phase;
-    const asleep = !!p && ((p.kind === "hold" && p.clip !== "idle" && p.clip !== "walk") || p.kind === "lying" || (p.kind === "play" && p.clip === "sleep"));
+    const lyingClip = (c: string) => c === "sleep" || c === "lie_down";
+    const asleep = !!p && ((p.kind === "hold" && lyingClip(p.clip)) || p.kind === "lying" || (p.kind === "play" && p.clip === "sleep"));
     // getting up first, whatever comes next
     if (this.target !== "sleep" && asleep && this.has("lie_down")) {
       const ms = this.switchTo("lie_down", { reverse: true });
@@ -203,7 +237,14 @@ export class ClipPlayer {
       }
       return;
     }
-    // rest
+    // rest: an order first, cutting a fidget short
+    const order = this.pending;
+    if (order && (!this.phase || this.phase.kind === "walk" || this.phase.kind === "hold" || (this.phase.kind === "play" && !this.phase.ordered))) {
+      this.pending = undefined;
+      const once = this.switchTo(order.clip, { loop: true, fade: order.clip === "sit" ? 0.5 : FADE });
+      this.phase = { kind: "play", clip: order.clip, until: now + (order.ms ?? once * order.loops), then: "hold", ordered: true };
+      return;
+    }
     if (!this.phase || this.phase.kind === "walk") {
       this.hold(now);
       return;
@@ -213,7 +254,8 @@ export class ClipPlayer {
       return;
     }
     if (this.phase.kind === "hold" && now >= this.next) {
-      const f = pickFidget((c) => this.has(c), this.rand());
+      // sitting, its only fidget is the sit loop (the others are standing clips)
+      const f = pickFidget((c) => this.has(c) && (!this.sitting || c === "sit"), this.rand());
       if (!f) return void (this.next = now + restGapMs("rest", this.rand()));
       const once = this.switchTo(f.clip, { loop: true, fade: f.clip === "sit" ? 0.5 : FADE });
       const ms = f.holdMs ? f.holdMs[0] + this.rand() * (f.holdMs[1] - f.holdMs[0]) : once * f.loops;
