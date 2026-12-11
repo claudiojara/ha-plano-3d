@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GAME_PALETTE, gameBoxes, type ShelfCell } from "../src/shelf";
+import { GAME_PALETTE, gameBoxes, gameLabels, type ShelfCell } from "../src/shelf";
 import { EXAMPLE_ROOM } from "./example-room";
 
 // the example home's board-game bookcase, from its example config
@@ -49,5 +49,25 @@ describe("gameBoxes", () => {
     const boxes = gameBoxes(BOOKCASE_CELLS, 7);
     expect(boxes.length).toBeGreaterThan(60);
     for (const g of boxes) expect(GAME_PALETTE).toContain(g.color);
+  });
+});
+
+describe("gameLabels", () => {
+  it("puts a band and a stripe on each upright spine and a patch on each wide flat box, standing out of the box", () => {
+    const boxes = gameBoxes(BOOKCASE_CELLS, 7);
+    const labels = gameLabels(boxes);
+    const upright = boxes.filter((b) => !b.flat && b.box[3] - b.box[2] >= 0.03).length;
+    const flat = boxes.filter((b) => b.flat && b.box[3] - b.box[2] >= 0.08).length;
+    expect(labels.length).toBe(upright * 2 + flat);
+    for (const l of labels) {
+      const host = boxes.find((b) => l.box[2] >= b.box[2] && l.box[3] <= b.box[3] && l.box[4] >= b.box[4] && l.box[5] <= b.box[5])!;
+      expect(host).toBeDefined();
+      expect(l.box[0]).toBeLessThan(host.box[0]);
+      expect(l.box[1]).toBeGreaterThan(host.box[1]);
+    }
+  });
+  it("a light box gets a dark label", () => {
+    const [band] = gameLabels([{ cell: 0, box: [0, 0.3, 0, 0.06, 0, 0.3], color: 0xf1e9da, flat: false }]);
+    expect(band.color).not.toBe(0xf1e9da);
   });
 });

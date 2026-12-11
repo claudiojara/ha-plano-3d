@@ -93,7 +93,7 @@ import { desaturate, type DisplayColor } from "./color";
 import { sampleFade, startFade, type Fade } from "./light-fade";
 import { TILE_DEFAULTS, type Box, type Finish, type Opening, type RoomSpec } from "./room";
 import { isFaint, type PresenceSensor, type ZoneStatus } from "./presence";
-import { gameBoxes } from "./shelf";
+import { gameBoxes, gameLabels } from "./shelf";
 import type { LightConfig, LightKind, RoomPosition } from "./types";
 import { LONG_PRESS_MS } from "./menu-config";
 import { classifyDrag } from "./gestures";
@@ -614,7 +614,7 @@ export class SalonScene {
   private pawn?: { group: Group; dispose(): void };
 
   /** each opening's fill (door, glass) and decorative curtains, by `${wall}:${index in the room's list}` */
-  private openingParts = new Map<string, { fill: Mesh; curtains: Mesh[] }>();
+  private openingParts = new Map<string, { fill: Mesh; curtains: Mesh[]; stub?: Mesh }>();
   /** blinds, doors and windows that open, climate units, fans and switches (stage 3) */
   private devices!: DeviceLayer;
 
@@ -642,7 +642,8 @@ export class SalonScene {
     this.hemi.groundColor.set(0x6b5640);
     if (this.sunLight) this.sunLight.intensity = night ? 0 : 0.9;
     // like a sheet of tinted glass drawn without light: the same pale sky by day, deep blue at night
-    for (const m of this.glassMats) {
+    // (and the panes of the windows a sensor or a blind draws, so they read the same as the others)
+    for (const m of [...this.glassMats, ...(this.devices?.glass ?? [])]) {
       m.color.set(0x000000);
       m.emissive.set(night ? 0x22324a : 0xcfe3ef);
     }
@@ -788,6 +789,7 @@ export class SalonScene {
     const outlineColor = this.outline?.mat.color.clone();
     this.setSelected(null);
     this.devices.setDevices(devices);
+    if (this.bright) this.applyBright();
     if (selected) this.setSelected(selected, outlineColor);
     this.requestRender();
   }
@@ -3227,6 +3229,18 @@ export class SalonScene {
       gm.setColorAt(i, gc.setHex(g.color, SRGBColorSpace));
     });
     this.scene.add(this.surface(gm));
+    // their labels (a band and a stripe on each spine): a second InstancedMesh
+    const labels = gameLabels(games);
+    if (labels.length) {
+      const lm = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ roughness: 0.7, flatShading: true }), labels.length);
+      labels.forEach((l, i) => {
+        const [x0, x1, y0, y1, z0, z1] = l.box;
+        mx.makeScale(x1 - x0, z1 - z0, y1 - y0).setPosition(this.w((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+        lm.setMatrixAt(i, mx);
+        lm.setColorAt(i, gc.setHex(l.color, SRGBColorSpace));
+      });
+      this.scene.add(this.surface(lm));
+    }
 
     // walls with openings (north/south run along x, east/west along y)
     this.addWall("north", this.room.walls.north, this.L, (u, v) => this.w(u, -T / 2, v), "x", new Vector3(0, 0, -1), -this.D / 2);
@@ -3260,7 +3274,31 @@ export class SalonScene {
     const cut = this.room.cutHeight ?? 0.16;
     // stubs stand proud of the wall face (P) so they never share a plane with it (z-fighting)
     const P = 0.006;
-    const stubs = [boxGeo([-T, this.L + T, -T, P, 0, cut], this.w), boxGeo([-T, this.L + T, this.D - P, this.D + T, 0, cut], this.w), boxGeo([-T, P, P, this.D - P, 0, cut], this.w), boxGeo([this.L - P, this.L + T, P, this.D - P, 0, cut], this.w)];
+    // each side: its run along the wall (u) and its box across it; doors and passages leave a gap in the stub, and a
+    // door fills its gap with a stub of its own colour (seen from outside, the door stays where it is)
+    const sides: [WallName, number, number, (u0: number, u1: number, z0: number, z1: number) => BufferGeometry][] = [
+      ["north", -T, this.L + T, (u0, u1, z0, z1) => boxGeo([u0, u1, -T, P, z0, z1], this.w)],
+      ["south", -T, this.L + T, (u0, u1, z0, z1) => boxGeo([u0, u1, this.D - P, this.D + T, z0, z1], this.w)],
+      ["west", P, this.D - P, (u0, u1, z0, z1) => boxGeo([-T, P, u0, u1, z0, z1], this.w)],
+      ["east", P, this.D - P, (u0, u1, z0, z1) => boxGeo([this.L - P, this.L + T, u0, u1, z0, z1], this.w)],
+    ];
+    const stubs: BufferGeometry[] = [];
+    for (const [wall, a, b, box] of sides) {
+      const openings = this.room.walls[wall];
+      const gaps = openings.filter((o) => (o.fill === "door" || o.fill === "passage") && o.v0 < cut).sort((x, y) => x.u0 - y.u0);
+      let u = a;
+      for (const o of gaps) {
+        if (o.u0 > u) stubs.push(box(u, o.u0, 0, cut));
+        if (o.v0 > 0) stubs.push(box(o.u0, o.u1, 0, o.v0));
+        u = Math.max(u, o.u1);
+        if (o.fill !== "door") continue;
+        const door = new Mesh(box(o.u0, o.u1, o.v0, Math.min(cut, o.v1)), new MeshStandardMaterial({ color: this.room.doorColor ?? 0x9c7a55, roughness: 0.8, flatShading: true }));
+        this.scene.add(this.surface(door));
+        const parts = this.openingParts.get(`${wall}:${openings.indexOf(o)}`);
+        if (parts) parts.stub = door; // a door a sensor draws hides it (its leaf keeps a solid foot of its own)
+      }
+      if (b > u) stubs.push(box(u, b, 0, cut));
+    }
     this.scene.add(this.surface(new Mesh(mergeGeometries(stubs), stubMat)));
     stubs.forEach((g) => g.dispose());
   }

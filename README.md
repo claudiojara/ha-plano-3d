@@ -475,7 +475,8 @@ room:
 - `printer`: la impresora 3D de la sección Impresora y del Modo vivo. Sus piezas son muebles con nombre: «cama impresora»
   (la cama, se desliza en y), «cabezal impresora» (recorre x) y «pórtico impresora» (su cuarta caja es la viga X, que sube con
   cada capa). Sin `printer` o sin un mueble «cama impresora» no hay impresora.
-- `shelf`: cajas `[x0, x1, y0, y1, z0, z1]` de un librero que se llenan de cajas de juegos de mesa.
+- `shelf`: cajas `[x0, x1, y0, y1, z0, z1]` de un librero que se llenan de cajas de juegos de mesa (paradas, de varios
+  gruesos y altos, con una etiqueta clara y una franja oscura en el lomo; y pilas de cajas acostadas, con etiqueta al costado).
 - `photos`: fotos para el mueble llamado «cuadros», una por caja y de arriba abajo. Solo rutas de este Home
   Assistant, que empiezan con `/` (`/local/…` es `/config/www`).
 
@@ -549,13 +550,15 @@ room:
   light: bright              # lamps (por defecto: penumbra, mandan las lámparas) | bright (luz pareja y cálida de día, azul de noche, y sol)
   wall_color: "#f1e7d4"
   door_color: "#b5652a"
-  cut_height: 0.45           # hasta dónde quedan sólidos los muros cuando se desvanecen (por defecto 0,16 m)
+  cut_height: 0.45           # hasta dónde quedan sólidos los muros cuando se desvanecen (por defecto 0,16 m); las puertas y
+                             # pasos dejan su hueco, y una puerta se ve hasta esa altura con su color (si tiene sensor, se abre con él)
   curtains: false            # sin las cortinas fijas de las ventanas este y oeste
   floor: { style: tiles, color: "#e2bf8c", tile: 0.6, grout: "#c99f68" }   # grout: el color de las juntas
 ```
 
 Con `light: bright` la escena se dibuja sin mapeo tonal (los colores salen tal cual) y los vidrios de las ventanas
-se ven como un cielo pálido de día y azul profundo de noche. Y `xmas: false` / `seasonal: false` (en la tarjeta)
+se ven como un cielo pálido de día y azul profundo de noche (también las que dibuja un sensor de ventana o una cortina). La hoja
+de una puerta con sensor (`openings:`) toma `door_color` y lleva dos paneles por cara. Y `xmas: false` / `seasonal: false` (en la tarjeta)
 apagan la Navidad y la decoración de temporada.
 
 ## Tiras direccionables (WLED) y sensores de presencia

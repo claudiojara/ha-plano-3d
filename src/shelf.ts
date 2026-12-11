@@ -84,3 +84,41 @@ export function gameBoxes(cells: ShelfCell[], seed = 1): GameBox[] {
   });
   return out;
 }
+
+/** A label on a game box's spine: a band across an upright box, a patch on the side of a flat one. */
+export interface GameLabel {
+  box: Box;
+  color: number;
+}
+
+const LIGHT_LABEL = 0xf1e9da;
+const DARK_LABEL = 0x264653;
+const STRIPE = 0x1d1d1d;
+
+/** sRGB luminance (0..1) of a 0xRRGGBB colour */
+const luma = (c: number) => (0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255)) / 255;
+
+/**
+ * The labels of the game boxes (drawn on both faces across the shelf, so it does not matter which way the bookcase
+ * faces; they stand out 1.5 mm): on an upright box a light band at two thirds of its height and a thin dark
+ * stripe near the foot; on a flat one a patch in the middle of its side. A light box gets a dark label.
+ */
+export function gameLabels(boxes: GameBox[]): GameLabel[] {
+  const out: GameLabel[] = [];
+  const e = 0.0015;
+  for (const g of boxes) {
+    const [x0, x1, y0, y1, z0, z1] = g.box;
+    const w = y1 - y0;
+    const h = z1 - z0;
+    const label = luma(g.color) > 0.62 ? DARK_LABEL : LIGHT_LABEL;
+    if (g.flat) {
+      if (w < 0.08) continue;
+      out.push({ box: [x0 - e, x1 + e, y0 + w * 0.28, y1 - w * 0.28, z0 + h * 0.3, z1 - h * 0.3], color: label });
+      continue;
+    }
+    if (w < 0.03) continue;
+    out.push({ box: [x0 - e, x1 + e, y0 + 0.004, y1 - 0.004, z0 + h * 0.6, z0 + h * 0.74], color: label });
+    out.push({ box: [x0 - e, x1 + e, y0 + 0.004, y1 - 0.004, z0 + h * 0.1, z0 + h * 0.13], color: STRIPE });
+  }
+  return out;
+}

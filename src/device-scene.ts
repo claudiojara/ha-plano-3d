@@ -113,7 +113,7 @@ interface Twinkle {
 const BULB_COLORS = [0xff3b30, 0xffc845, 0x3d8bff, 0x4cff7a, 0xff5ad8, 0xfff1d0];
 
 /** Lambert, flat; a faint emissive of its own colour so a white unit still reads as white in a dark room */
-const lambert = (color: number, o: { transparent?: boolean; opacity?: number; glass?: boolean } = {}) => {
+const lambert = (color: number | string, o: { transparent?: boolean; opacity?: number; glass?: boolean } = {}) => {
   const m = new MeshLambertMaterial({ color, emissive: new Color(color).multiplyScalar(0.12), flatShading: true, transparent: !!o.transparent, opacity: o.opacity ?? 1 });
   if (o.glass) m.userData.blueprint = "glass"; // style: blueprint draws it almost clear
   return m;
@@ -182,6 +182,13 @@ export class DeviceLayer {
   }
   private spinMotion = true;
   private moveMotion = true;
+  /** the panes of windows drawn by a sensor or a blind: the scene tints them like the room's own glass (room.light: bright) */
+  readonly glass: MeshLambertMaterial[] = [];
+  private pane(): MeshLambertMaterial {
+    const m = lambert(0x2c3e58, { transparent: true, opacity: 0.55, glass: true });
+    this.glass.push(m);
+    return m;
+  }
   /** the fan whose panel is open: it spins while it is on (motion allowed) */
   private spinning?: string;
 
@@ -191,7 +198,7 @@ export class DeviceLayer {
     private readonly w: WorldOf,
     private readonly glowTex: Texture,
     /** fills and decorative curtains of each opening, by `${wall}:${index}` (the scene keeps them) */
-    private readonly fills: Map<string, { fill: Mesh; curtains: Mesh[] }>,
+    private readonly fills: Map<string, { fill: Mesh; curtains: Mesh[]; stub?: Mesh }>,
   ) {
     this.group.name = "devices";
     scene.add(this.group);
@@ -315,6 +322,7 @@ export class DeviceLayer {
     rig.wall = ref.wall;
     const parts = this.fills.get(`${ref.wall}:${ref.index}`);
     this.hide(rig, parts?.fill);
+    this.hide(rig, parts?.stub);
     if (rig.cfg.opens === "slide") return this.buildSlide(rig, add, o, f);
     const width = o.u1 - o.u0;
     const h = o.v1 - o.v0;
@@ -330,7 +338,28 @@ export class DeviceLayer {
     if (door) {
       const g = new BoxGeometry(lw, h - 0.01, 0.04);
       g.translate(lw / 2, (h - 0.01) / 2, 0);
-      add(g, lambert(0x9c7a55));
+      const tint = this.room.doorColor ?? 0x9c7a55;
+      add(g, lambert(tint));
+      // its foot, up to the height the walls are cut to, stays solid while its wall fades (like the wall's stub)
+      const foot = Math.min((this.room.cutHeight ?? 0.16) - o.v0, h - 0.01);
+      if (foot > 0.01) {
+        const fm = new Mesh(new BoxGeometry(lw, foot, 0.044).translate(lw / 2, foot / 2, 0), lambert(tint));
+        fm.raycast = () => {};
+        rig.root.add(fm);
+        rig.parts.push(fm);
+      }
+      // two raised panels on each face, a shade darker (a panelled door, like the room's own leaf)
+      const m = 0.1;
+      const panels: BufferGeometry[] = [];
+      const lh = h - 0.01;
+      for (const [y0, y1] of [[0.12, lh * 0.45], [lh * 0.52, lh - 0.12]]) {
+        if (y1 - y0 < 0.1 || lw - 2 * m < 0.1) continue;
+        for (const z of [-0.024, 0.024]) panels.push(new BoxGeometry(lw - 2 * m, y1 - y0, 0.01).translate(lw / 2, (y0 + y1) / 2, z));
+      }
+      if (panels.length) {
+        add(mergeGeometries(panels), lambert(new Color(tint).multiplyScalar(0.82).getHex()), rig.root, false);
+        panels.forEach((b) => b.dispose());
+      }
       const handle = new BoxGeometry(0.1, 0.025, 0.11);
       handle.translate(lw - 0.09, 1.0 - o.v0, 0);
       add(handle, lambert(0x8f8b85), rig.root, false);
@@ -348,7 +377,7 @@ export class DeviceLayer {
       bars.forEach((b) => b.dispose());
       const pane = new BoxGeometry(lw - 2 * t, h - 2 * t, 0.012);
       pane.translate(lw / 2, h / 2, 0);
-      add(pane, lambert(0x2c3e58, { transparent: true, opacity: 0.55, glass: true }), rig.root, false);
+      add(pane, this.pane(), rig.root, false);
     }
     rig.anchor.copy(this.w(...f.at((o.u0 + o.u1) / 2, o.v0 + h * (door ? 0.55 : 0.5), 0.15)));
     rig.apply = (k) => {
@@ -367,7 +396,7 @@ export class DeviceLayer {
     const along = dirW(f.along);
     const r0 = Math.atan2(-along.z, along.x); // local x: along the wall, towards the `to` jamb
     const frame = lambert(door ? 0x8f8b85 : 0xe8e4dc);
-    const glass = lambert(0x2c3e58, { transparent: true, opacity: 0.55, glass: true });
+    const glass = this.pane();
     const t = door ? 0.06 : 0.045;
     const sash = (lw: number, pull: boolean): Group => {
       const g = new Group();
@@ -1210,6 +1239,7 @@ export class DeviceLayer {
   }
 
   private clear() {
+    this.glass.length = 0;
     for (const r of this.rigs.values()) {
       for (const o of r.hidden) o.visible = true;
       r.hit.removeFromParent();
