@@ -556,7 +556,8 @@ room:
   floor: { style: tiles, color: "#e2bf8c", tile: 0.6, grout: "#c99f68" }   # grout: el color de las juntas
 ```
 
-Con `light: bright` la escena se dibuja sin mapeo tonal (los colores salen tal cual) y los vidrios de las ventanas
+Con `light: bright` la escena se dibuja sin mapeo tonal (los colores salen tal cual), con materiales mate (como una
+ilustración: no se agrisan de lado), una luz crema cálida de día, manchas de sol doradas y suaves, y los vidrios de las ventanas
 se ven como un cielo pálido de día y azul profundo de noche (también las que dibuja un sensor de ventana o una cortina). La hoja
 de una puerta con sensor (`openings:`) toma `door_color` y lleva dos paneles por cara. Y `xmas: false` / `seasonal: false` (en la tarjeta)
 apagan la Navidad y la decoración de temporada.

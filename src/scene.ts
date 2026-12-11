@@ -141,6 +141,8 @@ const FINISH: Record<Finish, number> = {
 
 /** How far (in linear light) a lamp's color on walls and floor moves to grey (point light, wall decals, floor pools): ~10–13 % less saturation on screen. */
 const SURFACE_DESAT = 0.3;
+/** The bright light's sun patches lean to this gold (sRGB 0..255). */
+const BRIGHT_SUN = [255, 194, 118];
 /** Extra glow of a lit lamp's shade, so the source still reads as the brightest, purest thing of its color. */
 const SHADE_GLOW = 1.3;
 
@@ -638,12 +640,17 @@ export class SalonScene {
   private applyBright() {
     const night = !this.day;
     this.hemi.intensity = night ? 0.55 : 1.6;
-    this.hemi.color.set(night ? 0x9fb0d8 : 0xfff6e8);
+    // by day a warm cream light (a touch warmer than white daylight) and a sun of the same tone
+    this.hemi.color.set(night ? 0x9fb0d8 : 0xffefdc);
     this.hemi.groundColor.set(0x6b5640);
-    if (this.sunLight) this.sunLight.intensity = night ? 0 : 0.9;
+    if (this.sunLight) {
+      this.sunLight.intensity = night ? 0 : 0.9;
+      this.sunLight.color.set(0xfff1e0);
+    }
     // like a sheet of tinted glass drawn without light: the same pale sky by day, deep blue at night
     // (and the panes of the windows a sensor or a blind draws, so they read the same as the others)
-    for (const m of [...this.glassMats, ...(this.devices?.glass ?? [])]) {
+    const twins = this.surfaces.filter((x) => x.lam && this.glassMats.includes(x.std)).map((x) => x.lam!);
+    for (const m of [...this.glassMats, ...twins, ...(this.devices?.glass ?? [])]) {
       m.color.set(0x000000);
       m.emissive.set(night ? 0x22324a : 0xcfe3ef);
     }
@@ -737,7 +744,10 @@ export class SalonScene {
       this.scene.add(this.sunLight);
     }
     this.buildRoom();
-    if (this.bright) this.applyBright();
+    if (this.bright) {
+      this.setLambert(true);
+      this.applyBright();
+    }
     this.devices = new DeviceLayer(this.scene, room, this.w, this.glowTex, this.openingParts);
     this.setWallLight(true);
 
@@ -1061,7 +1071,8 @@ export class SalonScene {
     this.lightsDirty = true;
     const on = o.perceived > 0;
     rig.color.copy(c);
-    const [sr, sg, sb] = desaturate([c.r, c.g, c.b], SURFACE_DESAT);
+    // (the bright light keeps a lamp's own colour on the surfaces: greyed, a warm lamp over the daylight reads cold)
+    const [sr, sg, sb] = desaturate([c.r, c.g, c.b], this.bright ? 0 : SURFACE_DESAT);
     rig.surface.setRGB(sr, sg, sb);
     rig.out = o;
     this.tintDecals(rig);
@@ -1432,14 +1443,17 @@ export class SalonScene {
         }
       }
     }
+    // in the bright light (an even, warm daylight already) the patch is golden and softer: a white one added on
+    // top washes the floor's colour out and reads cold
+    const tone = this.bright ? rgb.map((v, i) => v + (BRIGHT_SUN[i]! - v) * 0.6) : rgb;
     const mat = new MeshBasicMaterial({
       map: tex,
-      color: new Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, SRGBColorSpace),
+      color: new Color().setRGB(tone[0]! / 255, tone[1]! / 255, tone[2]! / 255, SRGBColorSpace),
       blending: AdditiveBlending,
       transparent: true,
       depthWrite: false,
       side: DoubleSide,
-      opacity: 0.75 * opacity * strength,
+      opacity: 0.75 * opacity * strength * (this.bright ? 0.6 : 1),
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
@@ -3061,43 +3075,60 @@ export class SalonScene {
   // ---------- room ----------
 
   /**
-   * Room surfaces (floor, walls, ceiling, furniture): their PBR material, and in Modo ahorro a Lambert twin
-   * (no specular BRDF per light; with up to 9 point lights per pixel that is the main GPU cost). The twins are
-   * built the first time Modo ahorro is used and kept, so toggling it again only swaps references.
+   * Room surfaces (floor, walls, ceiling, furniture): their PBR material, and a Lambert twin in Modo ahorro (no
+   * specular BRDF per light; with up to 9 point lights per pixel that is the main GPU cost) and always in the bright
+   * light (`room.light: bright`, drawn like an illustration: a matte surface keeps its colour and warmth where the
+   * physical one, with nothing to reflect, reads greyer at grazing angles). The twins are built the first time and
+   * kept, so toggling only swaps references.
    */
   private surfaces: { mesh: Mesh; std: MeshStandardMaterial; lam?: MeshLambertMaterial }[] = [];
   private lambert = false;
 
   private surface<M extends Mesh>(mesh: M): M {
     const std = mesh.material;
-    if (std instanceof MeshStandardMaterial) this.surfaces.push({ mesh, std });
+    if (std instanceof MeshStandardMaterial) {
+      const s = { mesh, std } as (typeof this.surfaces)[number];
+      this.surfaces.push(s);
+      if (this.lambert) mesh.material = this.twin(s); // a surface added while the twins are on (a rebuild)
+    }
     return mesh;
   }
 
+  /** The Lambert twin of a surface, made on first use (and faded with its wall, like the original). */
+  private twin(s: (typeof this.surfaces)[number]): MeshLambertMaterial {
+    if (s.lam) return s.lam;
+    const m = s.std;
+    s.lam = new MeshLambertMaterial({
+      color: m.color,
+      map: m.map,
+      emissive: m.emissive,
+      vertexColors: m.vertexColors,
+      flatShading: m.flatShading,
+      transparent: m.transparent,
+      opacity: m.opacity,
+      side: m.side,
+      depthWrite: m.depthWrite,
+      wireframe: m.wireframe, // the hanging chair's wire egg stays a wire egg
+      alphaTest: m.alphaTest,
+      polygonOffset: m.polygonOffset,
+      polygonOffsetFactor: m.polygonOffsetFactor,
+      polygonOffsetUnits: m.polygonOffsetUnits,
+    });
+    s.lam.userData = { ...m.userData }; // e.g. its role in the blueprint style (glass)
+    // the wall cutaway fades every material of its wall: the twin fades with it
+    for (const w of this.walls) {
+      const e = w.mats.find((x) => x.m === m);
+      if (e) w.mats.push({ m: s.lam, base: e.base });
+    }
+    return s.lam;
+  }
+
   private setLambert(on: boolean) {
+    on ||= this.bright;
     if (on === this.lambert) return;
     this.lambert = on;
     for (const s of this.surfaces) {
-      if (on && !s.lam) {
-        const m = s.std;
-        s.lam = new MeshLambertMaterial({
-          color: m.color,
-          map: m.map,
-          emissive: m.emissive,
-          vertexColors: m.vertexColors,
-          flatShading: m.flatShading,
-          transparent: m.transparent,
-          opacity: m.opacity,
-          side: m.side,
-          depthWrite: m.depthWrite,
-        });
-        s.lam.userData = { ...m.userData }; // e.g. its role in the blueprint style (glass)
-        // the wall cutaway fades every material of its wall: the twin fades with it
-        for (const w of this.walls) {
-          const e = w.mats.find((x) => x.m === m);
-          if (e) w.mats.push({ m: s.lam, base: e.base });
-        }
-      }
+      if (on) this.twin(s);
       s.mesh.material = on ? s.lam! : s.std;
     }
     for (const w of this.walls) this.applyFade(w);
