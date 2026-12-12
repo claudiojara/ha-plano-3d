@@ -58,7 +58,7 @@ living genérico o una habitación propia, descrita en la config, y las luces se
 | `src/sun-patch.ts` | Mancha de sol: dónde proyecta `sun.sun` cada ventana en el piso y las paredes, su color, cuánto deja pasar el clima, lo que tapan persianas y cortinas; `sun:` |
 | `src/window-light.ts` | Luz de día junto a cada ventana: el brillo suave en el piso según el clima y la altura del sol |
 | `src/virtual-covers.ts` | Persianas y cortinas virtuales (solo en el 3D): su posición por navegador y su entidad inventada |
-| `src/weather.ts` | `weather:`: condición de HA → efecto en las ventanas (lluvia, nieve, niebla) y la precedencia con la Lluvia manual |
+| `src/weather.ts` | `weather:`: condición de HA → efecto en las ventanas (lluvia, tormenta, nieve, niebla, despejado), la precedencia con la Lluvia manual, el ícono de cada condición y el reloj de los relámpagos |
 | `harness/` | Página de desarrollo con un `hass` simulado (nunca toca HA) |
 | `scripts/screenshots.mjs` | Capturas con Chrome sin cabeza del harness (escritorio y teléfono) |
 | `scripts/real_ha_check.py` | Prueba opcional contra HA real con una sola luz; restaura su estado |
@@ -217,7 +217,7 @@ readings:              # opcional; sin lecturas si se omite (o con false)
     position: [2.5, 2, 1]            # opcional; con temperatura, tiñe el piso (ver «Temperatura por zona»)
   - name: Afuera
     entity: weather.home             # weather.*: temperatura y condición
-weather: weather.home      # opcional; su condición se ve en las ventanas: lluvia, nieve, niebla (ver «Ambiente»)
+weather: weather.home      # opcional; su condición se ve en las ventanas: lluvia, tormenta, nieve, niebla, cielo despejado (ver «Ambiente»)
 rain_sensor: binary_sensor.lluvia  # opcional; encendido = llueve; gana a weather para el aviso de ventana abierta
 alerts: true               # opcional; false quita el aviso «Abierta y está lloviendo»
 sun: { orientation: 0 }    # opcional; mancha de sol y luz de día en las ventanas (por defecto activas; false las apaga; ver «Día y noche»)
@@ -1321,11 +1321,18 @@ en **Vista › Aspecto**; `menu: { ambience: false }` oculta y apaga las dos pri
   `prefers-reduced-motion` las gotas quedan fijas.
 
 **Clima en las ventanas** (`weather: weather.home`, una entidad `weather.*`): la condición real se ve sola en las
-ventanas: lluvia (`rainy`, `pouring`, `lightning-rainy`, `hail`), nieve que cae afuera (`snowy`, `snowy-rainy`; copos
-procedurales en el mismo plano por ventana, sin partículas) o niebla (`fog`; el vidrio se pone lechoso, estático).
+ventanas: lluvia (`rainy`, `pouring`, `hail`), tormenta eléctrica (`lightning-rainy`, `lightning`: la lluvia con el
+cielo más oscuro y, cada 3,5 a 10 s, un relámpago de uno o dos destellos que aclara el cielo, dibuja un rayo en una de
+las ventanas e ilumina la sala un instante; nunca más de dos destellos por segundo y ninguno con
+`prefers-reduced-motion`), nieve que cae afuera (`snowy`, `snowy-rainy`; copos procedurales en el mismo plano por
+ventana, sin partículas), niebla (`fog`; el vidrio se pone lechoso, estático) o cielo despejado (`sunny`,
+`clear-night`): de día un cielo azul con el sol donde está, visto por esa ventana (a un lado u otro, más alto o más
+bajo según `sun.sun` y `sun.orientation`), con su halo, y de noche un cielo azul oscuro con estrellas; estático.
 De día el exterior de la lluvia y la nieve es un gris de día nublado en vez de la ciudad nocturna. Precedencia: la
-**Lluvia en ventana** manual, encendida, siempre gana (una elección explícita); apagada no oculta el clima real (es
+**Lluvia en ventana** manual, encendida, siempre gana (una elección explícita; los relámpagos de una tormenta real
+siguen); apagada no oculta el clima real (es
 también el valor por defecto, así que no puede querer decir «sin clima»): para no ver el clima, quita `weather:`.
+En la franja de lecturas, una lectura `weather.*` lleva el ícono de su condición (sol, nube, lluvia, rayo…).
 Con Modo ahorro el clima automático se apaga (la lluvia manual sigue, como cuadro fijo). Una habitación sin
 ventanas no muestra nada. La clave va en la raíz de la config (no en `ambience`, que guarda interruptores por
 navegador).

@@ -1374,6 +1374,7 @@ export class SalonScene {
       const fx = createAmbienceEffect(key, this.room);
       if (!fx) return; // the room has no place for it
       fx.setDay?.(this.day);
+      fx.setSun?.(this.sunDir);
       this.ambience.set(key, fx);
       this.lightsDirty = true;
       this.scene.add(fx.object);
@@ -1384,6 +1385,17 @@ export class SalonScene {
     }
     if (!this.ambienceMotion) for (const fx of this.ambience.values()) fx.still?.();
     this.requestRender();
+  }
+
+  /** Where the sun is (room coordinates, towards it), for the clear sky in the windows; null when unknown. */
+  private sunDir: [number, number, number] | null = null;
+  setSunDir(dir: [number, number, number] | null) {
+    const same = dir && this.sunDir ? dir.every((v, i) => Math.abs(v - this.sunDir![i]) < 1e-3) : dir === this.sunDir;
+    if (same) return;
+    this.sunDir = dir;
+    let used = false;
+    for (const fx of this.ambience.values()) if (fx.setSun) (fx.setSun(dir), (used = true));
+    if (used) this.requestRender();
   }
 
   /** Day or night outside: the windows' weather effects light their exterior by day. */

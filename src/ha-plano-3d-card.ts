@@ -15,10 +15,10 @@ import { resolveConfig, type ResolvedConfig } from "./layout";
 import { brightnessCall, colorCall, colorTempCall, effectCall, toggleCall } from "./payload";
 import { segmentsFor, type MarkerPosition, type SalonScene } from "./scene";
 import { shouldPulse } from "./feedback";
-import { litWindows, MIN_ELEVATION, sunColor, sunKey, sunPatches, sunThrough, type WindowShades } from "./sun-patch";
+import { litWindows, MIN_ELEVATION, sunColor, sunDirection, sunKey, sunPatches, sunThrough, type WindowShades } from "./sun-patch";
 import { loadVirtualCovers, saveVirtualCovers, virtualCoverCall, virtualCoverStates, virtualTarget } from "./virtual-covers";
 import { SKY_COLOR, skyKey, skyRamp, skyThrough, windowGlows } from "./window-light";
-import { weatherKind, windowEffects, type WindowWeather } from "./weather";
+import { weatherIcon, weatherKind, windowEffects, type WindowWeather } from "./weather";
 import { renderEffect, resolveEffect, type ResolvedEffect } from "./effects";
 import { DEFAULT_SECTION, MODES, PROGRAMS, ZONES_TOGGLE, actionRunning, areaActions, groupActions, withViewToggles, type Action, type ActionSection, type ServiceAction } from "./actions";
 import { floorZones, isFaint, sinceTime, zoneLabel, zoneStatus } from "./presence";
@@ -2652,7 +2652,7 @@ export class HaSalon3dCard extends LitElement {
         title=${v.ok ? r.name : this.t("reading.stale_title", { name: r.name })}
         @click=${() => this.select(this._selected === id ? undefined : id)}
       >
-        <span class="rname">${r.name}</span> ${v.text}
+        ${r.entities[0].startsWith("weather.") ? html`<ha-icon class="ricon" .icon=${weatherIcon(this.states[r.entities[0]]?.state)} aria-hidden="true"></ha-icon>` : nothing}<span class="rname">${r.name}</span> ${v.text}
       </button>`;
     })}${total === null ? nothing : html`<span class="reading total" role="note" aria-label=${this.t("power.total_aria", { value: totalTxt })}><span class="rname" aria-hidden="true">${this.t("power.total")}</span> <span aria-hidden="true">${totalTxt}</span></span>`}</div>`;
   }
@@ -3199,15 +3199,17 @@ export class HaSalon3dCard extends LitElement {
     this.weatherSig = this.weatherNow() ?? "";
     this.xmasSig = this.xmasSignature();
     this.scene?.setAmbience("window_rain", w.rain, still);
+    this.scene?.setAmbience("window_storm", w.storm, still);
     this.scene?.setAmbience("window_snow", w.snow, still);
     this.scene?.setAmbience("window_fog", w.fog, still);
+    this.scene?.setAmbience("window_clear", w.clear, still);
     this.scene?.setAmbience("window_frost", w.frost, still);
     this.syncSeason();
     this.syncXmasTimer();
     this.syncPulse();
   }
 
-  /** The real weather's window effect (rain, snow, fog), when `weather:` is set. */
+  /** The real weather's window effect (rain, storm, snow, fog, clear sky), when `weather:` is set. */
   private weatherNow(): WindowWeather | null {
     const id = this._config?.weather;
     return id ? weatherKind(this.states[id]?.state) : null;
@@ -3248,6 +3250,9 @@ export class HaSalon3dCard extends LitElement {
     const el = Number(sun.elevation);
     const az = Number(sun.azimuth);
     const condition = cfg.weather ? this.states[cfg.weather]?.state : undefined;
+    // the sun in the windows' clear sky: where it is, rounded (a moving sun re-paints them a few times an hour)
+    const r2 = (v: number) => Math.round(v / 2) * 2;
+    this.scene.setSunDir(Number.isFinite(el) && Number.isFinite(az) ? sunDirection(r2(el), r2(az), cfg.sun ? cfg.sun.orientation : 0) : null);
     const shades = this.windowShades();
     const shadeSig = Object.entries(shades)
       .map(([k, v]) => `${k}=${v.style}:${v.open}`)
@@ -5384,7 +5389,7 @@ export class HaSalon3dCard extends LitElement {
     const x = this.historyView();
     const locale = numberLocale(this._hass);
     const dc = first?.attributes.device_class;
-    const icon = r.entities[0].startsWith("weather.") ? "mdi:weather-partly-cloudy" : dc === "temperature" ? "mdi:thermometer" : dc === "humidity" ? "mdi:water-percent" : dc === "illuminance" ? "mdi:brightness-5" : "mdi:gauge";
+    const icon = r.entities[0].startsWith("weather.") ? weatherIcon(states[r.entities[0]]?.state) : dc === "temperature" ? "mdi:thermometer" : dc === "humidity" ? "mdi:water-percent" : dc === "illuminance" ? "mdi:brightness-5" : "mdi:gauge";
     return html`
       <section class="panel" role="dialog" aria-modal="false" aria-labelledby="panel-title" tabindex="-1" @keydown=${this.onPanelKey}>
         ${this.header({
@@ -6501,6 +6506,12 @@ export class HaSalon3dCard extends LitElement {
     .reading .rname {
       font-weight: 500;
       color: #b9b5ae;
+    }
+    .reading .ricon {
+      --mdc-icon-size: 16px;
+      margin-right: 4px;
+      vertical-align: -3px;
+      color: #f3d27a;
     }
     /* phone: values only (the name stays in the button's label), so the strip fits beside the room */
     .stage.compact .reading .rname {

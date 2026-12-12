@@ -5,6 +5,7 @@
  */
 import {
   AdditiveBlending,
+  AmbientLight,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
@@ -34,6 +35,7 @@ import {
   type Object3D,
 } from "three";
 import { flicker, type AmbienceKey } from "./ambience";
+import { LightningClock } from "./weather";
 import type { RoomSpec } from "./room";
 import { beadLayout, bokehLayout, paintDrops, sliderLayout, windowPlanes } from "./rain-glass";
 
@@ -41,7 +43,7 @@ import { beadLayout, bokehLayout, paintDrops, sliderLayout, windowPlanes } from 
  * Ambience drawn in 3D (the vignette is CSS; walls and views are handled by the scene itself): the pumpkin,
  * rain on the windows (manual switch or the real weather) and, from the real weather only, snow and fog.
  */
-export type SceneAmbienceKey = Extract<AmbienceKey, "pumpkin" | "window_rain"> | "window_snow" | "window_fog" | "window_frost";
+export type SceneAmbienceKey = Extract<AmbienceKey, "pumpkin" | "window_rain"> | "window_storm" | "window_snow" | "window_fog" | "window_clear" | "window_frost";
 
 export interface AmbienceEffect {
   object: Object3D;
@@ -55,6 +57,8 @@ export interface AmbienceEffect {
   active?: (camera: Camera) => boolean;
   /** day or night outside (the windows' exterior is lighter by day) */
   setDay?: (day: boolean) => void;
+  /** where the sun is: a unit vector from the room towards it (room x east, y south, z up), null when unknown */
+  setSun?: (dir: readonly [number, number, number] | null) => void;
   dispose(): void;
 }
 
@@ -536,6 +540,168 @@ function createWindowFog(room: RoomSpec): AmbienceEffect {
   };
 }
 
+// A clear sky outside (sunny by day, a clear night): painted on the pane, the same from every angle. By day a blue
+// sky, paler low down, and the sun where it stands as seen through this window (left or right of it, higher or
+// lower), with its halo and a warm wash; at night a deep blue sky with stars. Static: costs nothing per frame.
+const CLEAR_FRAG = /* glsl */ `
+uniform float uDay;
+uniform vec2 uSize;
+uniform vec3 uSun;
+uniform float uPhase;
+varying vec2 vUv;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+  vec2 p = vUv * uSize;
+  vec3 day = mix(vec3(0.84, 0.9, 0.96), vec3(0.3, 0.56, 0.9), smoothstep(0.0, 1.0, vUv.y));
+  float r = clamp(min(uSize.x, uSize.y) * 0.075, 0.05, 0.11);
+  float d = length(p - uSun.xy * uSize);
+  float k = uSun.z;
+  day = mix(day, vec3(1.0, 0.95, 0.82), exp(-d / (r * 7.0)) * 0.55 * k);
+  day += vec3(1.0, 0.86, 0.6) * exp(-d / (r * 1.6)) * 0.55 * k;
+  day = mix(day, vec3(1.0, 0.99, 0.93), smoothstep(r, r * 0.8, d) * k);
+  vec3 night = mix(vec3(0.06, 0.08, 0.16), vec3(0.01, 0.02, 0.06), vUv.y);
+  vec2 q = p * 26.0 + uPhase * 17.0;
+  vec2 g = floor(q);
+  float star = step(0.955, hash(g)) * smoothstep(0.16, 0.0, length(fract(q) - 0.5));
+  night += vec3(0.88, 0.92, 1.0) * star * (0.45 + 0.55 * hash(g + 1.3));
+  gl_FragColor = vec4(mix(night, day, uDay), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/**
+ * Where the sun shows on a window (pane u, v in 0..1 and how much of it: 0 when it is behind the wall or below the
+ * horizon): `dir` towards the sun in room coordinates, `inward` the window's into the room. Seen from inside looking
+ * out, the pane's u grows to the right.
+ */
+export function sunOnPane(dir: readonly [number, number, number] | null, inward: readonly [number, number, number]): [number, number, number] {
+  if (!dir) return [0.5, 0.5, 0];
+  const nx = -inward[0];
+  const ny = -inward[1];
+  const front = dir[0] * nx + dir[1] * ny;
+  const right = dir[0] * -ny + dir[1] * nx;
+  const a = Math.atan2(right, front);
+  const el = Math.asin(Math.max(-1, Math.min(1, dir[2])));
+  const k = Math.max(0, Math.min(1, Math.cos(a) / 0.35)) * Math.max(0, Math.min(1, el / 0.05));
+  return [0.5 + 0.42 * Math.sin(a), 0.24 + 0.68 * Math.min(1, el / ((70 * Math.PI) / 180)), k];
+}
+
+function createWindowClear(room: RoomSpec): AmbienceEffect {
+  const group = new Group();
+  const panes = windowPanes(
+    room,
+    (w) =>
+      new ShaderMaterial({
+        uniforms: { uDay: { value: 0 }, uSize: { value: [w.width, w.height] }, uSun: { value: new Vector3(0.5, 0.5, 0) }, uPhase: { value: w.phase } },
+        vertexShader: RAIN_VERT,
+        fragmentShader: CLEAR_FRAG,
+      }),
+  );
+  for (const p of panes) group.add(p.mesh);
+  return {
+    object: group,
+    setDay: (day) => panes.forEach((p) => ((p.mat as ShaderMaterial).uniforms.uDay.value = day ? 1 : 0)),
+    setSun(dir) {
+      for (const p of panes) ((p.mat as ShaderMaterial).uniforms.uSun.value as Vector3).set(...sunOnPane(dir, p.w.inward));
+    },
+    dispose() {
+      for (const p of panes) {
+        p.mesh.geometry.dispose();
+        p.mat.dispose();
+      }
+    },
+  };
+}
+
+// A thunderstorm outside, over the rain on the glass: a darker sky, and every few seconds a flash (one or two
+// quick pulses) that lights the sky white-blue, with a jagged bolt in one of the windows; the room flashes too
+// (a short ambient light). Reduced motion: the dark sky only, no flashes.
+const STORM_FRAG = /* glsl */ `
+uniform float uFlash;
+uniform float uBolt;
+uniform float uBoltX;
+uniform float uSeed;
+uniform float uDay;
+uniform vec2 uSize;
+varying vec2 vUv;
+float h1(float n) { return fract(sin(n) * 43758.5453); }
+float n1(float x) { float i = floor(x); float f = fract(x); return mix(h1(i + uSeed), h1(i + 1.0 + uSeed), smoothstep(0.0, 1.0, f)); }
+void main() {
+  vec2 p = vUv * uSize;
+  float y = (1.0 - vUv.y) * uSize.y;
+  float reach = uSize.y * (0.55 + 0.4 * h1(uSeed + 3.0));
+  float xb = uBoltX * uSize.x + (n1(y * 5.0) - 0.5) * 0.3 + (n1(y * 21.0 + 5.0) - 0.5) * 0.07;
+  float dist = abs(p.x - xb);
+  float bolt = (smoothstep(0.014, 0.003, dist) + exp(-dist / 0.05) * 0.45) * step(y, reach);
+  // a branch off to one side
+  float y0 = reach * 0.35;
+  float side = h1(uSeed + 7.0) > 0.5 ? 1.0 : -1.0;
+  float xr = xb + side * (y - y0) * 0.55 + (n1(y * 17.0 + 9.0) - 0.5) * 0.05;
+  float dr = abs(p.x - xr);
+  bolt += (smoothstep(0.009, 0.002, dr) + exp(-dr / 0.04) * 0.3) * step(y0, y) * step(y, y0 + reach * 0.3) * 0.8;
+  bolt = clamp(bolt * uBolt, 0.0, 1.0);
+  vec3 col = mix(mix(vec3(0.02, 0.025, 0.045), vec3(0.03, 0.035, 0.05), uDay), vec3(0.82, 0.87, 1.0), uFlash);
+  float a = mix(mix(0.5, 0.4, uDay), 0.75, uFlash);
+  col = mix(col, vec3(0.96, 0.97, 1.0), bolt);
+  gl_FragColor = vec4(col, max(a, bolt));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+function createWindowStorm(room: RoomSpec): AmbienceEffect {
+  const group = new Group();
+  const panes = windowPanes(
+    room,
+    (w) =>
+      new ShaderMaterial({
+        uniforms: { uFlash: { value: 0 }, uBolt: { value: 0 }, uBoltX: { value: 0.5 }, uSeed: { value: 0 }, uDay: { value: 0 }, uSize: { value: [w.width, w.height] } },
+        vertexShader: RAIN_VERT,
+        fragmentShader: STORM_FRAG,
+        transparent: true,
+        depthWrite: false,
+      }),
+  );
+  for (const p of panes) {
+    // just inside the rain (the frost goes further in)
+    p.mesh.position.addScaledVector(p.normal, 0.003);
+    group.add(p.mesh);
+  }
+  const flash = new AmbientLight(0xd8e2ff, 0);
+  group.add(flash);
+  let seed = 12345;
+  const clock = new LightningClock(() => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646);
+  const each = (f: (u: Record<string, { value: unknown }>, i: number) => void) => panes.forEach((p, i) => f((p.mat as ShaderMaterial).uniforms, i));
+  const still = () => {
+    flash.intensity = 0;
+    each((u) => (u.uFlash.value = u.uBolt.value = 0));
+  };
+  return {
+    object: group,
+    setDay: (day) => each((u) => (u.uDay.value = day ? 1 : 0)),
+    animate(t) {
+      const f = clock.at(t);
+      const b = clock.boltAt(t);
+      const which = Math.min(panes.length - 1, Math.floor(clock.bolt.pane * panes.length));
+      flash.intensity = f * 1.6;
+      each((u, i) => {
+        u.uFlash.value = f;
+        u.uBolt.value = i === which ? b : 0;
+        u.uBoltX.value = clock.bolt.x;
+        u.uSeed.value = clock.bolt.seed;
+      });
+    },
+    still,
+    active: panesActive(panes),
+    dispose() {
+      group.remove(flash);
+      for (const p of panes) {
+        p.mesh.geometry.dispose();
+        p.mat.dispose();
+      }
+    },
+  };
+}
+
 /** The effect for this room, or null when the room has no place for it (no table for the pumpkin, no window). */
 export function createAmbienceEffect(key: SceneAmbienceKey, room: RoomSpec): AmbienceEffect | null {
   if (key === "pumpkin") {
@@ -545,6 +711,8 @@ export function createAmbienceEffect(key: SceneAmbienceKey, room: RoomSpec): Amb
   if (!windowPlanes(room.walls, room.size).length) return null; // no window for the weather
   if (key === "window_snow") return createWindowSnow(room);
   if (key === "window_fog") return createWindowFog(room);
+  if (key === "window_clear") return createWindowClear(room);
+  if (key === "window_storm") return createWindowStorm(room);
   if (key === "window_frost") return createWindowFrost(room);
   return createWindowRain(room);
 }
