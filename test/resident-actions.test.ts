@@ -16,7 +16,9 @@ const seq = (seed = 1) => {
 describe("resident orders", () => {
   it("a built-in look does the moving and resting ones; an own model also its clips", () => {
     expect(actsFor([]).map((a) => a.id)).toEqual(["stroll", "spin", "sit", "lie", "up"]);
-    expect(actsFor(["walk", "idle", "wag", "laugh", "yawn", "cuddle", "hop", "sit", "lie_down", "sleep"]).map((a) => a.id)).toEqual(ACTS.map((a) => a.id));
+    expect(actsFor(["walk", "idle", "wag", "laugh", "yawn", "cuddle", "hop", "sit", "lie_down", "sleep"]).map((a) => a.id)).toEqual(ACTS.filter((a) => !a.climb).map((a) => a.id));
+    // climbing up and getting down: only with a place up high
+    expect(actsFor([], true).map((a) => a.id)).toEqual(["stroll", "spin", "sit", "lie", "up", "climb", "down"]);
     // cuddling up and hops: only with their own clips
     expect(actsFor(["walk", "idle", "wag"]).some((a) => a.id === "cuddle" || a.id === "hop")).toBe(false);
     // looking around: its own clip, or idle
@@ -144,6 +146,21 @@ describe("resident programs", () => {
     const lie = fake(high);
     await runStep({ act: "lie" }, lie.driver, ctx());
     expect(lie.log.at(-1)).toEqual({ go: { ...high, pose: "sleep" } });
+  });
+
+  it("climbs up to the place up high and gets down to the foot of its ladder", async () => {
+    const room = { ...GENERIC_ROOM, climbs: [{ name: "Sillón", path: [[1, 1, 0], [1.3, 1, 0.25], [1.6, 1, 0.5]] as [number, number, number][] }] };
+    const c = { ...ctx(), room, places: residentPlaces(room, []) };
+    const up = fake(awake);
+    await runStep({ act: "climb" }, up.driver, c);
+    expect(up.log.at(-1)).toEqual({ go: { x: 1.6, y: 1, z: 0.5, climb: 0, heading: 0, pose: "sit" } });
+    const down = fake({ x: 1.6, y: 1, z: 0.5, climb: 0, heading: 0, pose: "sleep" });
+    await runStep({ act: "down" }, down.driver, c);
+    expect(down.log.at(-1)).toMatchObject({ go: { x: 1, y: 1, pose: "sit" } });
+    expect((down.log.at(-1) as { go: Spot }).go.climb).toBeUndefined();
+    const floor = fake(awake);
+    await runStep({ act: "down" }, floor.driver, c);
+    expect(floor.log).toEqual([]);
   });
 
   it("turns round twice; strolls and comes back facing as before", async () => {

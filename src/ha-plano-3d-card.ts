@@ -4478,7 +4478,7 @@ export class HaSalon3dCard extends LitElement {
         : g
           ? this.t(`resident.state_${g.activity}`, { zone: g.zone ? zoneLabel(g.zone.name ?? this.states[g.zone.entity]?.attributes.friendly_name ?? g.zone.entity, this.uiLang) : "" })
           : "";
-    const acts = actsFor(this.scene?.residentInfo(id)?.clips ?? []);
+    const acts = actsFor(this.scene?.residentInfo(id)?.clips ?? [], !!this._config?.room.climbs?.length);
     const isNow = (s: Step) => !!now && !runningProgram && JSON.stringify(now) === JSON.stringify(s);
     const tile = (icon: string, label: string, step: Step) =>
       this.tile({

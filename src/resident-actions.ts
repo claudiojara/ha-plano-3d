@@ -1,6 +1,6 @@
 /**
  * A resident's panel (tap a pet in the room): send it to a place of the house (up a pet ladder onto the sofa too),
- * give it an order (stroll, turn round, sit, lie down, get up, wag, look around, laugh, yawn, cuddle up with its ears
+ * give it an order (stroll, turn round, sit, lie down, get up, climb up / get down, wag, look around, laugh, yawn, cuddle up with its ears
  * back, hop) or build a program, steps that run one after
  * another (and again and again with «Repetir», for half an hour at most). While it obeys, the states do not move
  * it; it goes back to what they say ten minutes after the last order ends, or at once with «Que haga lo suyo».
@@ -15,13 +15,15 @@ import { freeSpot, homePoint, obstacles, restSpot, type Spot, type XY } from "./
 /** An order to the 3D resident (residents-scene.ts); the promise of each settles when it is done. */
 export type ResidentCommand = { go: Spot } | { spin: number } | { perform: string; loops?: number; ms?: number } | { sit: boolean };
 
-export type ActId = "stroll" | "spin" | "sit" | "lie" | "up" | "wag" | "look" | "laugh" | "yawn" | "cuddle" | "hop";
+export type ActId = "stroll" | "spin" | "sit" | "lie" | "up" | "climb" | "down" | "wag" | "look" | "laugh" | "yawn" | "cuddle" | "hop";
 
 export interface ActDef {
   id: ActId;
   icon: string;
   /** the clips that play it, the first one the model has wins; none: every resident can (a built-in look too) */
   clips?: string[];
+  /** only in a room with a place up high (room.climbs) */
+  climb?: true;
 }
 
 export const ACTS: readonly ActDef[] = [
@@ -30,6 +32,8 @@ export const ACTS: readonly ActDef[] = [
   { id: "sit", icon: "mdi:seat" },
   { id: "lie", icon: "mdi:bed-outline" },
   { id: "up", icon: "mdi:arrow-up-circle-outline" },
+  { id: "climb", icon: "mdi:stairs-up", climb: true },
+  { id: "down", icon: "mdi:stairs-down", climb: true },
   { id: "wag", icon: "mdi:dog-side", clips: ["wag"] },
   { id: "look", icon: "mdi:eye-outline", clips: ["look", "idle"] },
   { id: "laugh", icon: "mdi:emoticon-excited-outline", clips: ["laugh"] },
@@ -41,9 +45,12 @@ export const ACTS: readonly ActDef[] = [
 /** How many times an order's clip plays. */
 const LOOPS: Partial<Record<ActId, number>> = { wag: 2, hop: 3 };
 
-/** The orders a resident whose model brings `clips` can do (a built-in look: moving and resting ones only). */
-export function actsFor(clips: readonly string[]): ActDef[] {
-  return ACTS.filter((a) => !a.clips || a.clips.some((c) => clips.includes(c)));
+/**
+ * The orders a resident whose model brings `clips` can do (a built-in look: moving and resting ones only); climbing
+ * up and getting down only in a room with a place up high.
+ */
+export function actsFor(clips: readonly string[], climbs = false): ActDef[] {
+  return ACTS.filter((a) => (a.climb ? climbs : !a.clips || a.clips.some((c) => clips.includes(c))));
 }
 
 // ---------- places ----------
@@ -221,6 +228,26 @@ export async function runStep(step: Step, d: ResidentDriver, ctx: StepContext): 
       await d.command({ sit: false });
       await wake();
       return;
+    case "climb": {
+      // up to the first place up high (the others are in «Ir a»)
+      const place = ctx.places.find((p) => p.kind === "climb");
+      if (!place) return;
+      await d.command({ sit: false });
+      await wake();
+      if (ctx.live()) await d.command({ go: placeSpot(place, ctx.room, ctx.index) });
+      return;
+    }
+    case "down": {
+      // down its ladder, to the foot of it
+      const a = d.at();
+      const c = a?.climb !== undefined ? ctx.room.climbs?.[a.climb] : undefined;
+      if (!c) return;
+      await d.command({ sit: false });
+      await wake();
+      const [foot, next] = [c.path[0], c.path[1]];
+      if (ctx.live()) await d.command({ go: { x: foot[0], y: foot[1], heading: Math.atan2(foot[1] - next[1], foot[0] - next[0]), pose: "sit" } });
+      return;
+    }
     default: {
       const clip = def?.clips?.find((c) => d.clips().includes(c));
       if (!clip) return;

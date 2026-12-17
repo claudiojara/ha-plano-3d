@@ -1489,7 +1489,8 @@ lectores de pantalla). Tiene tres partes:
   escalera (más lento, la nariz hacia arriba) y, para ir a otro lado, baja por ella primero. Arriba puede acostarse,
   dar saltitos, regalonear…
 - **Acciones**: pasear (tres puntos libres de la sala y de vuelta), dar vueltas (dos, en el lugar), sentarse,
-  acostarse, levantarse, mover la colita (`wag`), mover la cabeza (`look`, o `idle` si no lo trae), reírse (`laugh`),
+  acostarse, levantarse, subirse y bajarse (con `room.climbs`: al primer lugar en alto y al pie de su escalera),
+  mover la colita (`wag`), mover la cabeza (`look`, o `idle` si no lo trae), reírse (`laugh`),
   bostezar (`yawn`), regalonear (`cuddle`, las orejas hacia atrás) y dar saltitos (`hop`, tres). Las que dependen de un clip solo aparecen si su modelo lo trae; el modelo de cajitas camina, da
   vueltas, se sienta y se acuesta.
 - **Programa**: con «Programar» encendido, tocar lugares y acciones los suma en orden (hasta 12 pasos).
@@ -1509,13 +1510,13 @@ room:
   climbs:                     # opcional; lugares en alto y el camino para subir (máx. 8)
     - name: Sillón
       path:                   # [x, y, z] en metros: desde el piso (z 0) por cada peldaño hasta arriba
-        - [4.35, 1.22, 0]
-        - [4.17, 1.57, 0.11]
-        - [3.95, 1.97, 0.43]
-        - [3.86, 2.42, 0.5]   # el último punto es el lugar
+        - [4.47, 1.89, 0]
+        - [4.15, 1.89, 0.11]
+        - [3.7, 1.89, 0.43]
+        - [3.82, 2.42, 0.5]   # el último punto es el lugar
       facing: -90             # opcional; adónde mira arriba (grados: 0 este, 90 sur); si no, hacia donde subió
   furniture:
-    - { element: escalera_mascota, at: [4.06, 1.77], facing: N, turn: 28 }
+    - { element: escalera_mascota, at: [3.92, 1.89], facing: E }   # paralela al frente del sofá; turn: 28 la giraría
 ```
 
 Se decidió una clave nueva (`residents:`) y no meterlos en `live:` porque son otra cosa: el Modo vivo es un
