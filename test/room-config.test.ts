@@ -246,3 +246,30 @@ describe("Modo vivo in a room without some places", () => {
     expect(empty.tick(60 * 60_000, ctx([]))).toBeNull();
   });
 });
+
+describe("room.climbs and turned pieces", () => {
+  const base = { size: [5, 4, 2.5] };
+  it("a climb: from the floor up, inside the room; facing in degrees", () => {
+    const r = resolveRoom({ ...base, climbs: [{ name: " Sillón ", path: [[1, 1, 0], [1, 1.5, 0.5]], facing: -90 }] });
+    expect(r.climbs![0]).toMatchObject({ name: "Sillón", path: [[1, 1, 0], [1, 1.5, 0.5]] });
+    expect(r.climbs![0].heading).toBeCloseTo(-Math.PI / 2);
+    expect(() => resolveRoom({ ...base, climbs: [{ name: "x", path: [[1, 1, 0.2], [1, 1.5, 0.5]] }] })).toThrow(/floor/);
+    expect(() => resolveRoom({ ...base, climbs: [{ name: "x", path: [[1, 1, 0], [1, 1.5, 0.05]] }] })).toThrow(/up high/);
+    expect(() => resolveRoom({ ...base, climbs: [{ name: "x", path: [[1, 1, 0], [9, 1.5, 0.5]] }] })).toThrow(/inside the room/);
+    expect(() => resolveRoom({ ...base, climbs: [{ name: "x", path: [[1, 1, 0]] }] })).toThrow(/climbs/);
+    // the editor writes places and climbs back
+    const cfg = { ...base, places: [{ name: "Cocina", at: [4, 1] }], climbs: [{ name: "Sillón", path: [[1, 1, 0], [1, 1.5, 0.5]], facing: -90 }] };
+    expect(roomToConfig(resolveRoom(cfg))).toMatchObject({ places: cfg.places, climbs: cfg.climbs });
+  });
+  it("turn: drawn turned about its centre; its boxes cover the turned footprint", () => {
+    const r = resolveRoom({ ...base, furniture: [{ element: "escalera_mascota", at: [2, 2], facing: "N", turn: 90 }] });
+    const f = r.furniture[0]!;
+    expect(f.turn).toEqual({ deg: 90, at: [2, 2] });
+    // 0.42 wide x 0.6 deep, a quarter turn: 0.6 along x, 0.42 along y
+    const xs = f.boxes!.flatMap((b) => [b[0], b[1]]), ys = f.boxes!.flatMap((b) => [b[2], b[3]]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(0.6);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(0.42);
+    expect(resolveRoom({ ...base, furniture: [{ element: "escalera_mascota", at: [2, 2], turn: 360 }] }).furniture[0]!.turn).toBeUndefined();
+    expect(() => resolveRoom({ ...base, furniture: [{ element: "escalera_mascota", at: [2, 2], turn: "derecha" }] })).toThrow(/turn/);
+  });
+});

@@ -143,6 +143,9 @@ export interface Spot {
   /** direction it faces in the room's x/y plane (radians; 0 = +x) */
   heading: number;
   pose: Pose;
+  /** up high (room.climbs): the climb it is on and its height there (m); on the floor when omitted */
+  climb?: number;
+  z?: number;
 }
 
 /** Clearance around a pet (m) and the height under which furniture blocks it. */
@@ -287,4 +290,51 @@ export const WALK_SPEED = 0.55;
 export function walkMs(path: XY[]): number {
   const d = path.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - path[i][0], q[1] - path[i][1]), 0);
   return Math.round(Math.min(6000, Math.max(800, (d / WALK_SPEED) * 1000)));
+}
+
+export type XYZ = [number, number, number];
+
+/** Up and down a pet ladder (m/s along the slope): slower than on the floor. */
+export const CLIMB_SPEED = 0.32;
+
+/**
+ * The way from `from` to `to` (room x, y and height), each stretch with its time (ms): down its ladder first when it
+ * is up high somewhere else, across the floor (round the furniture), and up the ladder of `to` when that is up
+ * high. On the same place up high: straight there.
+ */
+export function route(room: RoomSpec, from: Spot, to: Spot): { pts: XYZ[]; segMs: number[] } {
+  const climbs = room.climbs ?? [];
+  const on = (c: number | undefined) => (c !== undefined ? climbs[c] : undefined);
+  const pts: XYZ[] = [[from.x, from.y, from.z ?? 0]];
+  const segMs: number[] = [];
+  const climbTo = (q: XYZ) => {
+    const p = pts[pts.length - 1];
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    if (d < 1e-3) return;
+    pts.push(q);
+    segMs.push((d / CLIMB_SPEED) * 1000);
+  };
+  if (from.climb !== undefined && from.climb === to.climb) {
+    climbTo([to.x, to.y, to.z ?? 0]);
+    return { pts, segMs };
+  }
+  const down = on(from.climb);
+  if (down) for (const q of [...down.path].reverse()) climbTo(q);
+  const up = on(to.climb);
+  const floorEnd: XY = up ? [up.path[0][0], up.path[0][1]] : [to.x, to.y];
+  const last = pts[pts.length - 1];
+  const floor = walkPath(room, [last[0], last[1]], floorEnd);
+  const floorLen = floor.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - floor[i][0], q[1] - floor[i][1]), 0);
+  if (floorLen > 1e-3) {
+    const ms = walkMs(floor);
+    floor.slice(1).forEach((q, i) => {
+      pts.push([q[0], q[1], 0]);
+      segMs.push((ms * Math.hypot(q[0] - floor[i][0], q[1] - floor[i][1])) / floorLen);
+    });
+  }
+  if (up) {
+    for (const q of up.path) climbTo(q);
+    climbTo([to.x, to.y, to.z ?? 0]);
+  }
+  return { pts, segMs };
 }

@@ -1,6 +1,7 @@
 /**
- * A resident's panel (tap a pet in the room): send it to a place of the house, give it an order (stroll, turn
- * round, sit, lie down, get up, wag, look around, laugh, yawn) or build a program, steps that run one after
+ * A resident's panel (tap a pet in the room): send it to a place of the house (up a pet ladder onto the sofa too),
+ * give it an order (stroll, turn round, sit, lie down, get up, wag, look around, laugh, yawn, cuddle up with its ears
+ * back, hop) or build a program, steps that run one after
  * another (and again and again with «Repetir», for half an hour at most). While it obeys, the states do not move
  * it; it goes back to what they say ten minutes after the last order ends, or at once with «Que haga lo suyo».
  *
@@ -14,7 +15,7 @@ import { freeSpot, homePoint, obstacles, restSpot, type Spot, type XY } from "./
 /** An order to the 3D resident (residents-scene.ts); the promise of each settles when it is done. */
 export type ResidentCommand = { go: Spot } | { spin: number } | { perform: string; loops?: number; ms?: number } | { sit: boolean };
 
-export type ActId = "stroll" | "spin" | "sit" | "lie" | "up" | "wag" | "look" | "laugh" | "yawn";
+export type ActId = "stroll" | "spin" | "sit" | "lie" | "up" | "wag" | "look" | "laugh" | "yawn" | "cuddle" | "hop";
 
 export interface ActDef {
   id: ActId;
@@ -33,7 +34,12 @@ export const ACTS: readonly ActDef[] = [
   { id: "look", icon: "mdi:eye-outline", clips: ["look", "idle"] },
   { id: "laugh", icon: "mdi:emoticon-excited-outline", clips: ["laugh"] },
   { id: "yawn", icon: "mdi:sleep", clips: ["yawn"] },
+  { id: "cuddle", icon: "mdi:heart-outline", clips: ["cuddle"] },
+  { id: "hop", icon: "mdi:rabbit", clips: ["hop"] },
 ];
+
+/** How many times an order's clip plays. */
+const LOOPS: Partial<Record<ActId, number>> = { wag: 2, hop: 3 };
 
 /** The orders a resident whose model brings `clips` can do (a built-in look: moving and resting ones only). */
 export function actsFor(clips: readonly string[]): ActDef[] {
@@ -43,9 +49,9 @@ export function actsFor(clips: readonly string[]): ActDef[] {
 // ---------- places ----------
 
 export interface Place {
-  /** "home", "tv", "place:<n>", "view:<id>" or "zone:<entity>" */
+  /** "home", "tv", "climb:<n>", "place:<n>", "view:<id>" or "zone:<entity>" */
   id: string;
-  kind: "home" | "tv" | "place" | "zone";
+  kind: "home" | "tv" | "climb" | "place" | "zone";
   /** its name (a zone's may be missing: the card shows the sensor's) */
   name?: string;
   /** the presence zone's entity */
@@ -53,6 +59,9 @@ export interface Place {
   at: XY;
   /** the way it faces there (radians, room x/y; 0 = +x); towards the room's centre when omitted */
   heading?: number;
+  /** up high (kind "climb"): room.climbs[climb], its height there */
+  climb?: number;
+  z?: number;
 }
 
 /** Two places nearer than this (m) are the same: the first one stays. */
@@ -66,6 +75,11 @@ const SAME_PLACE = 0.6;
 export function residentPlaces(room: RoomSpec, presence: readonly PresenceSensor[]): Place[] {
   const all: Place[] = [{ id: "home", kind: "home", at: homePoint(room) }];
   if (room.tv) all.push({ id: "tv", kind: "tv", at: [room.tv.screen[0], room.tv.screen[1] + 1.3], heading: -Math.PI / 2 });
+  (room.climbs ?? []).forEach((c, i) => {
+    const top = c.path[c.path.length - 1];
+    const prev = c.path[c.path.length - 2];
+    all.push({ id: `climb:${i}`, kind: "climb", name: c.name, at: [top[0], top[1]], z: top[2], climb: i, heading: c.heading ?? Math.atan2(top[1] - prev[1], top[0] - prev[0]) });
+  });
   if (room.places?.length) room.places.forEach((p, i) => all.push({ id: `place:${i}`, kind: "place", name: p.name, at: p.at }));
   else for (const v of room.views) all.push({ id: `view:${v.id}`, kind: "place", name: v.name, at: [v.target[0], v.target[1]] });
   for (const z of presence.flatMap((s) => s.zones)) {
@@ -82,8 +96,9 @@ export function residentPlaces(room: RoomSpec, presence: readonly PresenceSensor
   return out;
 }
 
-/** Where resident number `index` stands at `place` (a free floor point near it), awake. */
+/** Where resident number `index` stands at `place` (a free floor point near it; up high, the top of its climb), awake. */
 export function placeSpot(place: Place, room: RoomSpec, index: number): Spot {
+  if (place.climb !== undefined) return { x: place.at[0], y: place.at[1], z: place.z ?? 0, climb: place.climb, heading: place.heading ?? 0, pose: "sit" };
   return restSpot(room, place.at, index, place.heading ?? null, "sit");
 }
 
@@ -180,7 +195,8 @@ export async function runStep(step: Step, d: ResidentDriver, ctx: StepContext): 
       for (const [i, p] of pts.entries()) {
         if (!ctx.live()) return;
         const last = i === pts.length - 1;
-        await d.command({ go: { x: p[0], y: p[1], heading: last ? from.heading : Math.atan2(p[1] - prev[1], p[0] - prev[0]), pose: "sit" } });
+        // back where it was (up on the sofa too), facing as before
+        await d.command({ go: last ? { ...from, pose: "sit" } : { x: p[0], y: p[1], heading: Math.atan2(p[1] - prev[1], p[0] - prev[0]), pose: "sit" } });
         prev = p;
       }
       return;
@@ -210,7 +226,7 @@ export async function runStep(step: Step, d: ResidentDriver, ctx: StepContext): 
       if (!clip) return;
       await wake();
       await d.command({ sit: false });
-      if (ctx.live()) await d.command({ perform: clip, loops: step.act === "wag" ? 2 : 1 });
+      if (ctx.live()) await d.command({ perform: clip, loops: LOOPS[step.act] ?? 1 });
     }
   }
 }

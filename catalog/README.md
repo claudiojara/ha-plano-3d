@@ -38,6 +38,7 @@ lights:
 | `aparador_acuario` | Aparador con acuario | 1.6 × 0.5 × 0.95 |
 | `impresora_3d` | Impresora 3D en su mesa | 0.75 × 0.5 × 0.95 |
 | `puerta_vidrio` | Puerta de vidrio abierta | 0.8 × 0.04 × 2.0 |
+| `escalera_mascota` | Escalera para mascotas (4 peldaños con alfombra; el alto atrás) | 0.42 × 0.6 × 0.42 |
 | `lampara_barril` | Colgante de papel con aletas (lámpara) | 0.2 × 0.2 × 0.27 |
 | `lampara_globo` | Lámpara de pie con globo de aletas (lámpara) | 0.3 × 0.3 × 1.75 |
 

@@ -13,14 +13,14 @@ import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from "three";
 import type { PetPoseIn } from "./live-events";
 import type { ResidentCommand } from "./resident-actions";
 import { buildResidentPet, type ResidentModel3D } from "./resident-model";
-import type { Resident, Spot, XY } from "./residents";
-import { GLB_SIZE, walkMs, walkPath } from "./residents";
+import type { Resident, Spot } from "./residents";
+import { GLB_SIZE, route, type XYZ } from "./residents";
 import type { RoomSpec } from "./room";
 
+/** A walk: through `pts` (room x, y and height z), each stretch taking `segMs[i]`; eased at both ends. */
 interface Walk {
-  path: XY[];
-  lens: number[];
-  total: number;
+  pts: XYZ[];
+  segMs: number[];
   start: number;
   ms: number;
   to: Spot;
@@ -117,7 +117,7 @@ export class ResidentsLayer {
   /** Places the model and its hit sphere. */
   private put(rig: Rig, p: PetPoseIn, t?: number) {
     rig.pet.place(p, t);
-    rig.hit.position.set(...this.world(p.x, p.y, rig.hitZ));
+    rig.hit.position.set(...this.world(p.x, p.y, rig.hitZ + (p.z ?? 0)));
   }
 
   /** The residents' hit spheres (the scene raycasts them with the fixtures). */
@@ -141,7 +141,7 @@ export class ResidentsLayer {
     if ("go" in cmd) this.go(id, cmd.go, animate, now);
     else if ("spin" in cmd) {
       if (animate && this.motion) {
-        const at = rig.walk ? this.posOf(rig, now) : rig.at;
+        const { pitch: _p, ...at } = rig.walk ? this.posOf(rig, now) : { ...rig.at, pitch: 0 };
         rig.walk = undefined;
         rig.at = { ...at, pose: "sit" };
         rig.spin = { start: now, ms: SPIN_TURN_MS * cmd.spin, from: at.heading, turns: cmd.spin };
@@ -170,35 +170,39 @@ export class ResidentsLayer {
     const rig = this.rigs.get(id);
     if (!rig) return false;
     const target = rig.walk?.to ?? rig.at;
-    if (target.x === to.x && target.y === to.y && target.pose === to.pose && target.heading === to.heading) return false;
-    const from = rig.walk ? this.posOf(rig, now) : rig.at;
+    if (target.x === to.x && target.y === to.y && target.pose === to.pose && target.heading === to.heading && target.climb === to.climb && (target.z ?? 0) === (to.z ?? 0)) return false;
+    const { pitch: _p, ...from } = rig.walk ? this.posOf(rig, now) : { ...rig.at, pitch: 0 };
     rig.spin = undefined;
-    const dist = Math.hypot(to.x - from.x, to.y - from.y);
-    if (!animate || dist < 0.05) {
+    const dist = Math.hypot(to.x - from.x, to.y - from.y, (to.z ?? 0) - (from.z ?? 0));
+    if (!animate || (dist < 0.05 && from.climb === to.climb)) {
       rig.walk = undefined;
       rig.at = to;
       this.put(rig, { ...to, state: to.pose, gait: 0 });
       return true;
     }
-    const path = walkPath(this.room, [from.x, from.y], [to.x, to.y]);
-    const lens = path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1]));
-    rig.walk = { path, lens, total: lens.reduce((a, b) => a + b, 0), start: now, ms: walkMs(path), to };
+    const { pts, segMs } = route(this.room, from, to);
+    rig.walk = { pts, segMs, start: now, ms: Math.max(1, segMs.reduce((a, b) => a + b, 0)), to };
     return true;
   }
 
-  private posOf(rig: Rig, now: number): Spot {
+  private posOf(rig: Rig, now: number): Spot & { pitch: number } {
     const w = rig.walk!;
-    const k = smooth(Math.min(1, (now - w.start) / w.ms));
-    let s = k * w.total;
-    for (let i = 0; i < w.lens.length; i++) {
-      if (s <= w.lens[i] || i === w.lens.length - 1) {
-        const [a, b] = [w.path[i], w.path[i + 1]];
-        const f = w.lens[i] ? Math.min(1, s / w.lens[i]) : 1;
-        return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, heading: Math.atan2(b[1] - a[1], b[0] - a[0]), pose: "sit" };
+    let t = smooth(Math.min(1, (now - w.start) / w.ms)) * w.ms;
+    let heading = rig.at.heading;
+    for (let i = 0; i < w.segMs.length; i++) {
+      const [a, b] = [w.pts[i], w.pts[i + 1]];
+      const flat = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (flat > 1e-3) heading = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      if (t <= w.segMs[i] || i === w.segMs.length - 1) {
+        const f = w.segMs[i] ? Math.min(1, t / w.segMs[i]) : 1;
+        const z = a[2] + (b[2] - a[2]) * f;
+        // nose up (or down) the ladder, a little less than the slope
+        const pitch = Math.atan2(b[2] - a[2], Math.max(flat, 1e-3)) * 0.7;
+        return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, heading, pose: "sit", pitch, ...(z > 1e-3 ? { z } : {}), ...(w.to.climb !== undefined && i >= w.segMs.length - 1 ? { climb: w.to.climb } : {}) };
       }
-      s -= w.lens[i];
+      t -= w.segMs[i];
     }
-    return w.to;
+    return { ...w.to, pitch: 0 };
   }
 
   /** Advances the walks and the animations (~30 fps). Keeps the loop alive only while something moves. */

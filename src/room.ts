@@ -24,6 +24,14 @@ export interface Opening {
 
 export type WallName = "north" | "south" | "east" | "west";
 
+/** A place up high and the way up (room.climbs). */
+export interface Climb {
+  name: string;
+  path: [number, number, number][];
+  /** radians, room x/y (0 = +x) */
+  heading?: number;
+}
+
 /** A soft contact shadow on the floor under the piece: one for the whole piece, or one per cluster of touching boxes (chairs). */
 export type FurnitureShadow = "whole" | "cluster";
 
@@ -41,6 +49,9 @@ export interface FurnitureItem {
   wall?: WallName;
   /** the YAML it came from (element pieces and own parts are written back as they were) */
   source?: Record<string, unknown>;
+  /** turned `deg` degrees (clockwise seen from above: east towards south) about `at`, the centre of its footprint;
+   * `parts` are unturned (the scene turns them), `boxes` are the turned parts' room-aligned boxes */
+  turn?: { deg: number; at: [number, number] };
 }
 
 /** What `floor: tiles` assumes: beige ceramic tiles of 45 cm. */
@@ -112,6 +123,12 @@ export interface RoomSpec {
   views: ViewPreset[];
   /** places a resident can be sent to from its panel (the views' targets when omitted) */
   places?: { name: string; at: [number, number] }[];
+  /**
+   * places up high a resident reaches by a ramp or a pet ladder (a sofa): `path` goes from the floor (its first
+   * point, z 0) to where it rests up there (the last), [x, y, z] in metres; `facing` the way it then looks (degrees,
+   * room x/y: 0 east, 90 south; the last stretch's way when omitted). It walks the path up and back down.
+   */
+  climbs?: Climb[];
   tv?: TvSpot;
   /** dining table top (board games, the pumpkin's height) */
   table?: RoomPosition;

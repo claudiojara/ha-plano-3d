@@ -3382,9 +3382,18 @@ export class SalonScene {
       wireframe: boolean;
       smooth: boolean;
     };
-    const build = (pieces: { finish: Finish; parts: ResolvedPart[] }[], onMesh: (m: Mesh, pickable: boolean) => void) => {
+    type Piece = { finish: Finish; parts: ResolvedPart[]; turn?: { deg: number; at: [number, number] } };
+    // a turned piece: its parts turn about the centre of its footprint (room x→y clockwise from above is world x→z,
+    // a turn of -deg about world y)
+    const turnOf = (piece: Piece): Matrix4 | undefined => {
+      if (!piece.turn) return undefined;
+      const [cx, , cz] = this.w(piece.turn.at[0], piece.turn.at[1], 0);
+      return new Matrix4().makeTranslation(cx, 0, cz).multiply(new Matrix4().makeRotationY((-piece.turn.deg * Math.PI) / 180)).multiply(new Matrix4().makeTranslation(-cx, 0, -cz));
+    };
+    const build = (pieces: Piece[], onMesh: (m: Mesh, pickable: boolean) => void) => {
       const groups = new Map<string, Group>();
       for (const piece of pieces) {
+        const turn = turnOf(piece);
         for (const p of piece.parts) {
           if (p.kind === "image" || p.kind === "clock") {
             const mat = new MeshStandardMaterial({
@@ -3395,7 +3404,9 @@ export class SalonScene {
               const tex = clockTexture();
               this.clocks.push(tex);
               mat.map = tex;
-              onMesh(new Mesh(clockGeometry(p, this.w), mat), true);
+              const cg = clockGeometry(p, this.w);
+              if (turn) cg.applyMatrix4(turn);
+              onMesh(new Mesh(cg, mat), true);
             } else {
               mat.color.set(p.color ?? "#ffffff");
               loader.load(p.src!, (tex) => {
@@ -3405,12 +3416,15 @@ export class SalonScene {
                 mat.needsUpdate = true;
                 this.requestRender();
               });
-              onMesh(new Mesh(imageGeometry(p, this.w), mat), true);
+              const ig = imageGeometry(p, this.w);
+              if (turn) ig.applyMatrix4(turn);
+              onMesh(new Mesh(ig, mat), true);
             }
             continue;
           }
           const g = partGeometry(p, this.w);
           if (!g) continue;
+          if (turn) g.applyMatrix4(turn);
           const smooth = p.kind !== "box";
           paint(g, new Color(p.color ?? FINISH[piece.finish]), smooth ? undefined : faceShade);
           const key = `${p.opacity ?? 1}|${!!p.wireframe}|${smooth}`;
@@ -3440,17 +3454,14 @@ export class SalonScene {
         onMesh(new Mesh(merged, mat), grp.opacity >= 1 && !grp.wireframe);
       }
     };
-    const loose = this.room.furniture.filter((f) => f.parts && !f.wall) as {
-      finish: Finish;
-      parts: ResolvedPart[];
-    }[];
+    const loose = this.room.furniture.filter((f) => f.parts && !f.wall) as Piece[];
     build(loose, (m, pickable) => {
       this.scene.add(this.surface(m));
       if (pickable) this.furnitureMeshes.push(m);
     });
     for (const f of this.room.furniture.filter((x) => x.parts && x.wall)) {
       const meshes: Mesh[] = [];
-      build([f as { finish: Finish; parts: ResolvedPart[] }], (m) => {
+      build([f as Piece], (m) => {
         this.scene.add(m);
         meshes.push(m);
       });

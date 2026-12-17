@@ -82,10 +82,13 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
     if (!own) return fallback?.place(p, t);
     player?.setState(stateOf(p));
     const hop = p.state === "walk" && !player?.has("walk") ? hopHeight(size, p.gait) : 0;
-    own.position.set(...world(p.x, p.y, 0.012 + hop));
+    own.position.set(...world(p.x, p.y, 0.012 + (p.z ?? 0) + hop));
     // room heading (x/y plane) -> rotation about world y; the model faces +z (glTF's front, like the built-in
-    // pets and Tripo's models), turned by the resident's own `turn` when it does not
-    own.rotation.y = Math.atan2(Math.cos(p.heading), Math.sin(p.heading)) + turn;
+    // pets and Tripo's models), turned by the resident's own `turn` when it does not; then the nose up the
+    // ladder (about its own x: yaw first, YXZ)
+    own.rotation.order = "YXZ";
+    own.rotation.y = Math.atan2(Math.cos(p.heading), Math.sin(p.heading));
+    own.rotation.x = -(p.pitch ?? 0);
   };
 
   const url = r.glb;
@@ -119,7 +122,11 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
         clipNames = loaded.animations.map((c) => c.name).filter((n) => player!.has(n));
       }
       own = new Group();
-      own.add(copy);
+      // the model's own turn inside: `own` faces +z, so its pitch is about its x
+      const turned = new Group();
+      turned.rotation.y = turn;
+      turned.add(copy);
+      own.add(turned);
       root.add(own);
       if (fallback) {
         root.remove(fallback.root);

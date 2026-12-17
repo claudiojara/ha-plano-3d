@@ -16,7 +16,9 @@ const seq = (seed = 1) => {
 describe("resident orders", () => {
   it("a built-in look does the moving and resting ones; an own model also its clips", () => {
     expect(actsFor([]).map((a) => a.id)).toEqual(["stroll", "spin", "sit", "lie", "up"]);
-    expect(actsFor(["walk", "idle", "wag", "laugh", "yawn", "sit", "lie_down", "sleep"]).map((a) => a.id)).toEqual(ACTS.map((a) => a.id));
+    expect(actsFor(["walk", "idle", "wag", "laugh", "yawn", "cuddle", "hop", "sit", "lie_down", "sleep"]).map((a) => a.id)).toEqual(ACTS.map((a) => a.id));
+    // cuddling up and hops: only with their own clips
+    expect(actsFor(["walk", "idle", "wag"]).some((a) => a.id === "cuddle" || a.id === "hop")).toBe(false);
     // looking around: its own clip, or idle
     expect(actsFor(["idle"]).some((a) => a.id === "look")).toBe(true);
     expect(actsFor(["wag"]).some((a) => a.id === "look")).toBe(false);
@@ -50,6 +52,16 @@ describe("resident places", () => {
       expect(s.pose).toBe("sit");
     }
     expect(placeSpot(places[1], GENERIC_ROOM, 0).heading).toBeCloseTo(-Math.PI / 2);
+  });
+
+  it("up high (room.climbs): a place at the top of each climb, its spot up there", () => {
+    const room = { ...GENERIC_ROOM, climbs: [{ name: "Sillón", path: [[1, 1, 0], [1, 1.3, 0.25], [1, 1.6, 0.5]] as [number, number, number][] }] };
+    const up = residentPlaces(room, []).find((p) => p.kind === "climb")!;
+    expect(up).toMatchObject({ id: "climb:0", name: "Sillón", at: [1, 1.6], z: 0.5, climb: 0 });
+    expect(up.heading).toBeCloseTo(Math.PI / 2); // the way it climbed
+    expect(placeSpot(up, room, 0)).toEqual({ x: 1, y: 1.6, z: 0.5, climb: 0, heading: up.heading, pose: "sit" });
+    const facing = { ...room, climbs: [{ ...room.climbs[0], heading: -Math.PI / 2 }] };
+    expect(residentPlaces(facing, []).find((p) => p.kind === "climb")!.heading).toBeCloseTo(-Math.PI / 2);
   });
 
   it("a stroll: free points a metre apart at least, then back where it was", () => {
@@ -122,6 +134,16 @@ describe("resident programs", () => {
     const none = fake(awake, []);
     await runStep({ act: "laugh" }, none.driver, ctx());
     expect(none.log).toEqual([]);
+  });
+
+  it("hops three times; lies down up where it is", async () => {
+    const hop = fake(awake, ["hop"]);
+    await runStep({ act: "hop" }, hop.driver, ctx());
+    expect(hop.log.at(-1)).toEqual({ perform: "hop", loops: 3 });
+    const high: Spot = { ...awake, z: 0.5, climb: 0 };
+    const lie = fake(high);
+    await runStep({ act: "lie" }, lie.driver, ctx());
+    expect(lie.log.at(-1)).toEqual({ go: { ...high, pose: "sleep" } });
   });
 
   it("turns round twice; strolls and comes back facing as before", async () => {

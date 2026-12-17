@@ -257,6 +257,10 @@ export interface PetPoseIn {
   heading: number;
   state: "walk" | "sit" | "sleep";
   gait: number;
+  /** height above the floor (m): up a pet ladder, on a sofa */
+  z?: number;
+  /** nose up (radians) while it climbs */
+  pitch?: number;
 }
 
 export interface PetModel3D {
@@ -298,7 +302,7 @@ export function buildPet(model: PetModel, world: (x: number, y: number, z: numbe
   const place = (p: PetPoseIn, t?: number) => {
     const sleep = p.state === "sleep";
     const sit = p.state === "sit";
-    root.position.set(...world(p.x, p.y, 0.012));
+    root.position.set(...world(p.x, p.y, 0.012 + (p.z ?? 0)));
     // room heading (x/y plane) -> rotation about world y, model faces +z
     root.rotation.y = Math.atan2(Math.cos(p.heading), Math.sin(p.heading));
     body.group.rotation.x = sit ? -0.32 : 0;

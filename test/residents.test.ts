@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fitModel, hopHeight } from "../src/resident-model";
-import { allLightsOff, freeSpot, isFree, obstacles, parseColor, residentGoal, resolveResidents, segmentClear, spotFor, walkMs, walkPath, type ResidentInput } from "../src/residents";
+import { allLightsOff, freeSpot, isFree, obstacles, parseColor, residentGoal, resolveResidents, route, segmentClear, spotFor, walkMs, walkPath, CLIMB_SPEED, type ResidentInput } from "../src/residents";
 import { DEFAULT_LIVE, resolveLive } from "../src/live-mode";
 import { GENERIC_ROOM } from "../src/room-config";
 import { EXAMPLE_HOME } from "../src/examples/example-home";
@@ -133,5 +133,27 @@ describe("spots and walks", () => {
     for (let i = 1; i < path.length; i++) expect(segmentClear(GENERIC_ROOM, path[i - 1], path[i])).toBe(true);
     expect(walkMs(path)).toBeGreaterThanOrEqual(800);
     expect(walkMs(path)).toBeLessThanOrEqual(6000);
+  });
+});
+
+describe("climbing (room.climbs)", () => {
+  const room = { ...GENERIC_ROOM, climbs: [{ name: "Sillón", path: [[1, 1, 0], [1, 1.3, 0.25], [1, 1.6, 0.5]] as [number, number, number][] }] };
+  const floor = { x: 3, y: 1, heading: 0, pose: "sit" as const };
+  const top = { x: 1, y: 1.6, z: 0.5, climb: 0, heading: 0, pose: "sit" as const };
+
+  it("up: across the floor to the foot of the ladder, then step by step, slower", () => {
+    const r = route(room, floor, top);
+    expect(r.pts[0]).toEqual([3, 1, 0]);
+    expect(r.pts.slice(-3)).toEqual([[1, 1, 0], [1, 1.3, 0.25], [1, 1.6, 0.5]]);
+    expect(r.segMs.length).toBe(r.pts.length - 1);
+    const climb = Math.hypot(0.3, 0.25);
+    expect(r.segMs.at(-1)).toBeCloseTo((climb / CLIMB_SPEED) * 1000);
+  });
+
+  it("down the way it came; on the same place up high: straight", () => {
+    const r = route(room, { ...top, x: 1.2 }, floor);
+    expect(r.pts.slice(0, 4)).toEqual([[1.2, 1.6, 0.5], [1, 1.6, 0.5], [1, 1.3, 0.25], [1, 1, 0]]);
+    expect(r.pts.at(-1)).toEqual([3, 1, 0]);
+    expect(route(room, top, { ...top, x: 1.3 }).pts).toEqual([[1, 1.6, 0.5], [1.3, 1.6, 0.5]]);
   });
 });

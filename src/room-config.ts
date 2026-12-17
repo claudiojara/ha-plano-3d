@@ -6,7 +6,7 @@
 import type { Box, Finish, FloorSpec, FurnitureItem, FurnitureShadow, Opening, PrinterSpot, RoomSpec, TvSpot, WallName } from "./room";
 import type { ShelfCell } from "./shelf";
 import { CATALOG } from "./catalog";
-import { checkElement, elementFileLoaded, findElement, frameOf, placeElement, resolveParts, type ElementDef } from "./elements";
+import { checkElement, elementFileLoaded, findElement, frameOf, placeElement, resolveParts, turnedBox, type ElementDef } from "./elements";
 import type { LiveEvent } from "./live-mode";
 import type { RoomPosition } from "./types";
 import type { ViewPreset } from "./views";
@@ -310,6 +310,24 @@ export function resolveRoom(cfg: unknown): RoomSpec {
       return { name: pl.name.trim(), at: [x, y] as [number, number] };
     });
   }
+  if (cfg.climbs !== undefined) {
+    const msg = `${where("climbs")} must be a list of { name, path: [[x, y, 0], …, [x, y, z]], facing? } (from the floor up to a place a resident climbs to, inside the room)`;
+    if (!Array.isArray(cfg.climbs) || cfg.climbs.length > 8) throw new Error(`${msg}, at most 8`);
+    room.climbs = cfg.climbs.map((c, i) => {
+      const at = where(`climbs[${i}]`);
+      if (!obj(c) || typeof c.name !== "string" || !c.name.trim() || !Array.isArray(c.path) || c.path.length < 2 || c.path.length > 16) throw new Error(`${at}: ${msg}`);
+      const path = c.path.map((q, k) => {
+        if (!Array.isArray(q) || q.length !== 3 || !q.every((v) => typeof v === "number" && Number.isFinite(v))) throw new Error(`${at}.path[${k}] must be [x, y, z] in metres`);
+        const [x, y, z] = q as [number, number, number];
+        if (x < 0 || x > room.size.length || y < 0 || y > room.size.depth || z < 0 || z > room.size.height - 0.3) throw new Error(`${at}.path[${k}] must be inside the room (0..${room.size.length}, 0..${room.size.depth}, z 0..${room.size.height - 0.3})`);
+        return [x, y, z] as [number, number, number];
+      });
+      if (path[0][2] !== 0) throw new Error(`${at}.path must start on the floor (z 0)`);
+      if (path[path.length - 1][2] < 0.1) throw new Error(`${at}.path must end up high (z of its last point 0.1 or more)`);
+      if (c.facing !== undefined && (typeof c.facing !== "number" || !Number.isFinite(c.facing))) throw new Error(`${at}.facing must be degrees (0 east, 90 south)`);
+      return { name: c.name.trim(), path, ...(typeof c.facing === "number" ? { heading: (c.facing * Math.PI) / 180 } : {}) };
+    });
+  }
   if (cfg.printer !== undefined) room.printer = resolvePrinter(cfg.printer, room);
   if (cfg.shelf !== undefined) {
     const msg = `${where("shelf")} must be a list of { box: [x0, x1, y0, y1, z0, z1], stacks_only: true? } (bookcase cells filled with board-game boxes)`;
@@ -409,7 +427,19 @@ function resolvePiece(f: Record<string, unknown>, at: string, inline: Record<str
   }
   if (f.shadow !== undefined && f.shadow !== "whole" && f.shadow !== "cluster") throw new Error(`${at}.shadow must be whole or cluster`);
   // its solid boxes stand for it wherever the room needs boxes (pets walking around, contact shadows, devices on it)
-  const boxes = parts.filter((p) => p.kind === "box" && !p.opacity && p.box).map((p) => p.box!);
+  let boxes = parts.filter((p) => p.kind === "box" && !p.opacity && p.box).map((p) => p.box!);
+  // turned (a pet ladder at an angle): drawn turned; its boxes are the room-aligned boxes around the turned ones
+  let turn: FurnitureItem["turn"];
+  if (f.turn !== undefined) {
+    if (typeof f.turn !== "number" || !Number.isFinite(f.turn) || Math.abs(f.turn) > 360) throw new Error(`${at}.turn must be degrees between -360 and 360 (clockwise seen from above)`);
+    if (!Array.isArray(f.at)) throw new Error(`${at}.turn needs at: [x, y] (it turns about the centre of its footprint)`);
+    if (f.turn % 360 !== 0) {
+      const [cx, cy] = f.at as [number, number];
+      turn = { deg: f.turn, at: [cx, cy] };
+      boxes = boxes.map((b) => turnedBox(b, f.turn as number, cx, cy));
+      bounds = turnedBox(bounds, f.turn, cx, cy);
+    }
+  }
   return {
     name: name || "mueble",
     finish: "wood",
@@ -417,6 +447,7 @@ function resolvePiece(f: Record<string, unknown>, at: string, inline: Record<str
     parts,
     ...(f.shadow ? { shadow: f.shadow as FurnitureShadow } : {}),
     ...(f.wall !== undefined ? { wall: wallOf(f.wall, at) } : {}),
+    ...(turn ? { turn } : {}),
     source: f,
   };
 }

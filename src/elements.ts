@@ -7,7 +7,7 @@
  * expression of the size (`"W-0.2"`, `"D/2"`, `"H*0.5+0.02"`), so the element stretches when placed bigger or smaller.
  * A colour is "#rrggbb", or "$color" (the piece's colour) with an optional factor ("$color*0.95", a shade of it).
  *
- * Placed as a piece of furniture: `{ element, at: [x, y], size?, facing: N | S | E | W, color?, z? }`. The frame
+ * Placed as a piece of furniture: `{ element, at: [x, y], size?, facing: N | S | E | W, turn?, color?, z? }`. The frame
  * follows the facing exactly as the boxes of a room are laid out (x east, y south): see `frameOf`.
  * As a lamp's fixture (`lights[].fixture`): the frame is centred on the lamp's position, w = x, d = y, and the
  * expressions also know CEIL (metres up to the ceiling) and FLOOR (down to the floor); parts with `glow: true` are
@@ -476,6 +476,28 @@ export function settleSharedFaces(parts: ResolvedPart[]) {
     }
     p.at = P([(a[0] + a[1]) / 2, (a[2] + a[3]) / 2, (a[4] + a[5]) / 2]);
   });
+}
+
+// ---------- turned pieces ----------
+
+/** A room point turned `deg` degrees (clockwise seen from above: east towards south) about (cx, cy). */
+export function turnPoint(x: number, y: number, deg: number, cx: number, cy: number): [number, number] {
+  const a = (deg * Math.PI) / 180;
+  const [dx, dy] = [x - cx, y - cy];
+  return [cx + dx * Math.cos(a) - dy * Math.sin(a), cy + dx * Math.sin(a) + dy * Math.cos(a)];
+}
+
+/** The room-aligned box around box `b` turned `deg` degrees about (cx, cy) (heights unchanged). */
+export function turnedBox(b: Box, deg: number, cx: number, cy: number): Box {
+  const pts = [
+    [b[0], b[2]],
+    [b[1], b[2]],
+    [b[0], b[3]],
+    [b[1], b[3]],
+  ].map(([x, y]) => turnPoint(x, y, deg, cx, cy));
+  const xs = pts.map((p) => p[0]),
+    ys = pts.map((p) => p[1]);
+  return [r4(Math.min(...xs)), r4(Math.max(...xs)), r4(Math.min(...ys)), r4(Math.max(...ys)), b[4], b[5]];
 }
 
 // ---------- placing an element (a piece of furniture) ----------

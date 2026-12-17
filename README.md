@@ -524,7 +524,8 @@ lights:
 - **Marco de un elemento**: `w` a lo ancho de su frente (0..W), `d` desde su espalda hacia el frente (0..D), `z` hacia
   arriba desde el piso (0..H). `at: [x, y]` es el centro de su huella, `facing` hacia dónde mira su frente (N, S, E, W;
   también O), `size` lo agranda o achica (por defecto el suyo), `z` lo sube (p. ej. una TV en la pared) y `color`
-  cambia `$color`. Cualquier número puede ser una pequeña expresión del tamaño: `"W-0.2"`, `"D/2"`, `"H*0.5+0.02"`.
+  cambia `$color`. `turn: 28` lo gira esos grados sobre su centro (en el sentido del reloj, visto desde arriba), para
+  algo puesto en diagonal como una escalera de mascota; para los habitantes ocupa la caja alineada que lo rodea. Cualquier número puede ser una pequeña expresión del tamaño: `"W-0.2"`, `"D/2"`, `"H*0.5+0.02"`.
 - **Colores**: `"#rrggbb"`, `$color` (el de la pieza) o un tono de él (`"$color*0.9"`, más oscuro; `*1.1`, más claro).
   `opacity: 0.45` (vidrio, agua), `wireframe: true` (una malla de alambre).
 - **Partes**: `box: [w0, w1, d0, d1, z0, z1]`; `cylinder: { from: [w, d, z], to: [w, d, z], radius }` o
@@ -1469,8 +1470,8 @@ donde va. Sin animaciones es una pose fija: al caminar da saltitos y duerme y se
 
 **Con animaciones** (un modelo con esqueleto y clips con estos nombres; puede faltar cualquiera): `walk` al caminar (en el
 lugar, la tarjeta lo mueve; se reproduce 2,2× más rápido, al paso de los habitantes), y en reposo una pose quieta
-(el primer cuadro de `idle`) con un gesto corto cada 5–14 s: `wag`, `idle`, `laugh`, `yawn`, `look` (mira a los lados) o
-`sit` (este, unos segundos). Con todo apagado se echa (`lie_down`, sin loop) y duerme (`sleep`, quieta, con una respiración cada 12–22 s);
+(el primer cuadro de `idle`) con un gesto corto cada 5–14 s: `wag`, `idle`, `laugh`, `yawn`, `look` (mira a los lados),
+`cuddle` (regalonea: orejas atrás, frotando la cabeza), `hop` (un saltito) o `sit` (este, unos segundos). Con todo apagado se echa (`lie_down`, sin loop) y duerme (`sleep`, quieta, con una respiración cada 12–22 s);
 al despertar se para con `lie_down` al revés. Solo se dibuja mientras corre uno de esos clips (un temporizador avisa el
 siguiente gesto); sin movimiento queda en la pose de su estado. Cada clip debería mover los mismos huesos (los que no
 mueve quedan como los dejó el anterior). Tripo hace el esqueleto de un cuadrúpedo y su caminar
@@ -1484,10 +1485,12 @@ lectores de pantalla). Tiene tres partes:
 
 - **Ir a**: «Su lugar» (donde descansa), «Frente a la TV» y los lugares de la sala. Son los de `room.places` o, si no
   hay, los objetivos de las vistas con nombre («Living», «Comedor»…). Al final van las zonas de `presence`. Un lugar a
-  menos de 60 cm de otro anterior no se repite.
+  menos de 60 cm de otro anterior no se repite. Con `room.climbs`, también los lugares en alto («Sillón»): sube por su
+  escalera (más lento, la nariz hacia arriba) y, para ir a otro lado, baja por ella primero. Arriba puede acostarse,
+  dar saltitos, regalonear…
 - **Acciones**: pasear (tres puntos libres de la sala y de vuelta), dar vueltas (dos, en el lugar), sentarse,
-  acostarse, levantarse, mover la colita (`wag`), mover la cabeza (`look`, o `idle` si no lo trae), reírse (`laugh`) y
-  bostezar (`yawn`). Las que dependen de un clip solo aparecen si su modelo lo trae; el modelo de cajitas camina, da
+  acostarse, levantarse, mover la colita (`wag`), mover la cabeza (`look`, o `idle` si no lo trae), reírse (`laugh`),
+  bostezar (`yawn`), regalonear (`cuddle`, las orejas hacia atrás) y dar saltitos (`hop`, tres). Las que dependen de un clip solo aparecen si su modelo lo trae; el modelo de cajitas camina, da
   vueltas, se sienta y se acuesta.
 - **Programa**: con «Programar» encendido, tocar lugares y acciones los suma en orden (hasta 12 pasos).
   «Ejecutar» los hace uno tras otro; con «Repetir» vuelve a empezar, durante media hora como máximo. El programa queda
@@ -1503,6 +1506,16 @@ room:
   places:                     # opcional; adónde se puede mandar a los habitantes (máx. 16)
     - { name: Comedor, at: [6.9, 2.2] }   # [x, y] en metros dentro de la sala
     - { name: Ludoteca, at: [8.2, 2.2] }
+  climbs:                     # opcional; lugares en alto y el camino para subir (máx. 8)
+    - name: Sillón
+      path:                   # [x, y, z] en metros: desde el piso (z 0) por cada peldaño hasta arriba
+        - [4.35, 1.22, 0]
+        - [4.17, 1.57, 0.11]
+        - [3.95, 1.97, 0.43]
+        - [3.86, 2.42, 0.5]   # el último punto es el lugar
+      facing: -90             # opcional; adónde mira arriba (grados: 0 este, 90 sur); si no, hacia donde subió
+  furniture:
+    - { element: escalera_mascota, at: [4.06, 1.77], facing: N, turn: 28 }
 ```
 
 Se decidió una clave nueva (`residents:`) y no meterlos en `live:` porque son otra cosa: el Modo vivo es un

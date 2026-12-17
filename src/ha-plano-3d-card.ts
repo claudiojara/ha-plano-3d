@@ -4490,7 +4490,7 @@ export class HaSalon3dCard extends LitElement {
         disabled: c.building && c.program.length >= MAX_STEPS,
         onClick: () => this.residentTap(id, step),
       });
-    const placeIcon = (p: Place) => (p.kind === "home" ? "mdi:home-heart" : p.kind === "tv" ? "mdi:television" : p.kind === "zone" ? "mdi:motion-sensor" : "mdi:map-marker");
+    const placeIcon = (p: Place) => (p.kind === "home" ? "mdi:home-heart" : p.kind === "tv" ? "mdi:television" : p.kind === "climb" ? "mdi:stairs-up" : p.kind === "zone" ? "mdi:motion-sensor" : "mdi:map-marker");
     return html`
       <section class="panel resident" role="dialog" aria-modal="false" aria-labelledby="panel-title" tabindex="-1" @keydown=${this.onPanelKey}>
         ${this.header({ icon: r.model === "cat" ? "mdi:cat" : "mdi:dog", color: r.color ? rgbCss(r.color) : "#e8c27a", name, state })}

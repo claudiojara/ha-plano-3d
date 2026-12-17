@@ -1,6 +1,6 @@
 /**
  * A resident whose own model brings animations (`residents[].glb` with clips named walk, idle, wag, laugh, yawn,
- * sit, lie_down, sleep; any of them may be missing). It walks with `walk`; at rest it holds a still pose and,
+ * look, cuddle (ears back, snuggling), hop, sit, lie_down, sleep; any of them may be missing). It walks with `walk`; at rest it holds a still pose and,
  * every few seconds, does one short thing (wags, laughs, yawns, sits a while, looks around); when the house
  * sleeps it lies down (`lie_down`) and sleeps (`sleep`), breathing now and then; it gets up playing `lie_down`
  * backwards. Frames are only needed while one of those plays: in between nothing is redrawn, and `wakeAt` says
@@ -14,7 +14,7 @@ import { AnimationMixer, LoopOnce, LoopRepeat, type AnimationAction, type Animat
 
 export type ClipState = "rest" | "walk" | "sleep";
 
-export const CLIP_NAMES = ["walk", "idle", "wag", "laugh", "yawn", "look", "sit", "lie_down", "sleep"] as const;
+export const CLIP_NAMES = ["walk", "idle", "wag", "laugh", "yawn", "look", "cuddle", "hop", "sit", "lie_down", "sleep"] as const;
 
 /** Tripo's quadruped walk steps slowly for a puppy crossing the room at the residents' pace: played this much faster. */
 export const WALK_TIME_SCALE = 2.2;
@@ -27,6 +27,8 @@ const FIDGETS: { clip: string; weight: number; loops: number; holdMs?: [number, 
   { clip: "laugh", weight: 1.5, loops: 1 },
   { clip: "yawn", weight: 1.5, loops: 1 },
   { clip: "look", weight: 2, loops: 1 },
+  { clip: "cuddle", weight: 1.2, loops: 1 },
+  { clip: "hop", weight: 0.6, loops: 2 },
   { clip: "sit", weight: 2, loops: 1, holdMs: [6000, 11000] },
 ];
 
