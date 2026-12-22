@@ -62,6 +62,7 @@ import { averageColor, drawShow, TV_SHOWS } from "./tv-shows";
 import { CAMERA_TV_ID } from "./tv-camera";
 import { REAL_TV_ID } from "./tv-media";
 import { createLiveEvent, type LiveEffect } from "./live-events";
+import { pickEntity, type DrawnThing } from "./picking";
 import { ResidentsLayer, type ResidentCommand } from "./residents-scene";
 import type { Resident, Spot } from "./residents";
 import { createSeasonDecor, type SeasonDecor } from "./season-scene";
@@ -3058,7 +3059,13 @@ export class SalonScene {
     else this.onEmptyTap?.();
   };
 
-  /** The fixture under a point (client px): a light, "tv" or "printer"; the nearest one wins. */
+  /** What is drawn in the room, for a tap near a resident: lamps, devices and furniture. */
+  private drawnThings(): DrawnThing[] {
+    const lamps = [...this.rigs.values()].map((r) => ({ entity: r.cfg.entity, meshes: r.parts.filter((m) => m.visible) }));
+    return [...lamps, ...this.devices.drawn(), { meshes: this.furnitureMeshes }];
+  }
+
+  /** The fixture under a point (client px): a light, "tv", "printer" or a resident (see picking.ts). */
   private fixtureAt(clientX: number, clientY: number): string | undefined {
     const rect = this.canvas.getBoundingClientRect();
     const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
@@ -3066,9 +3073,8 @@ export class SalonScene {
     const targets = [...this.rigs.values()].map((r) => r.hit).concat(this.devices.hits());
     if (this.tvHit) targets.push(this.tvHit);
     if (this.printerHit) targets.push(this.printerHit);
-    if (this.residents) targets.push(...this.residents.hits());
-    const hits = this.raycaster.intersectObjects(targets, false);
-    if (hits.length) return hits[0].object.userData.entity as string;
+    const hit = pickEntity(this.raycaster, targets, this.residents?.targets() ?? [], () => this.drawnThings());
+    if (hit) return hit;
     // a window on a cut-away wall, when nothing in the room is under the pointer
     const back = this.raycaster.intersectObjects(this.devices.fallbackHits(), false);
     return back.length ? (back[0].object.userData.entity as string) : undefined;

@@ -1480,7 +1480,7 @@ aligerarlo antes de subirlo: ~20 mil triángulos y textura de 1024 px bastan par
 Tripo de 125 mil caras pasa de 3,3 MB a ~0,5 MB con `gltf-transform weld`, `simplify --ratio 0.12`, `resize --width
 1024 --height 1024` y `webp`).
 
-**Su panel** (tocar al habitante en la sala; con teclado, el botón oculto «Acciones de Nube» después del texto para
+**Su panel** (tocar al habitante en la sala, también junto a otra cosa que se toca, como el árbol: gana lo que se ve bajo el dedo; con teclado, el botón oculto «Acciones de Nube» después del texto para
 lectores de pantalla). Tiene tres partes:
 
 - **Ir a**: «Su lugar» (donde descansa), «Frente a la TV» y los lugares de la sala. Son los de `room.places` o, si no

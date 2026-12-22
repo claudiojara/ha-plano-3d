@@ -11,6 +11,7 @@
  */
 import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from "three";
 import type { PetPoseIn } from "./live-events";
+import type { PickResident } from "./picking";
 import type { ResidentCommand } from "./resident-actions";
 import { buildResidentPet, type ResidentModel3D } from "./resident-model";
 import type { Resident, Route, Spot } from "./residents";
@@ -54,6 +55,9 @@ export const SPIN_TURN_MS = 1100;
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
+/** A resident's longest side (m). */
+const sizeOf = (r: Resident) => r.size ?? GLB_SIZE[r.model];
+
 export class ResidentsLayer {
   readonly object = new Group();
   private rigs = new Map<string, Rig>();
@@ -94,7 +98,8 @@ export class ResidentsLayer {
       if (this.rigs.has(r.id)) return;
       const pet = buildResidentPet(r, this.world, () => this.onChange());
       const at = spots[i];
-      const radius = Math.max(0.18, (r.size ?? GLB_SIZE[r.model]) * 0.7);
+      // a finger's target round the body; the head and the tail are picked by the model itself (picking.ts)
+      const radius = Math.max(0.2, sizeOf(r) * 0.55);
       const hit = new Mesh(new SphereGeometry(radius, 12, 8), new MeshBasicMaterial({ visible: false }));
       hit.userData.entity = residentPickId(r.id);
       const rig: Rig = { r, pet, at, hit, hitZ: radius * 0.75, waiters: [] };
@@ -118,9 +123,9 @@ export class ResidentsLayer {
     rig.hit.position.set(...this.world(p.x, p.y, rig.hitZ + (p.z ?? 0)));
   }
 
-  /** The residents' hit spheres (the scene raycasts them with the fixtures). */
-  hits(): Mesh[] {
-    return [...this.rigs.values()].map((r) => r.hit);
+  /** What a tap may land on: each resident's hit sphere and its model (see picking.ts). */
+  targets(): PickResident[] {
+    return [...this.rigs.values()].map((r) => ({ hit: r.hit, body: r.pet.root, reach: sizeOf(r.r) + 0.1 }));
   }
 
   /** Where a resident is (or is walking to), and the clips its own model brings. */

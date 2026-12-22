@@ -19,6 +19,7 @@ import {
   DoubleSide,
   Group,
   InstancedMesh,
+  LatheGeometry,
   Material,
   Mesh,
   MeshBasicMaterial,
@@ -36,6 +37,7 @@ import {
   Sprite,
   SpriteMaterial,
   Texture,
+  Vector2,
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -44,6 +46,7 @@ import type { Opening, RoomSpec, WallName } from "./room";
 import type { RoomPosition } from "./types";
 import { bounceScale, BOUNCE_MS } from "./feedback";
 import { bulbLevel, FAST_SPEED, stepMs, type PulseMode } from "./pulse";
+import { drawnMeshes, type DrawnThing } from "./picking";
 import { reindeerPose } from "./reindeer-wave";
 import { THROW_SPOT } from "./gift-throw";
 import { GIFT_COLORS, giftBoxes, giftLayout, RIBBON_COLORS, treeScale, type GiftBox, type Gifts, type GiftSpot } from "./xmas";
@@ -166,6 +169,10 @@ interface WindowHit {
 const WINDOW_HIT_DEPTH = 0.16;
 const WINDOW_HIT_DEPTH_TOP = 0.7;
 
+/** a tree's widest branches: their radius and height (m, before its scale) */
+const TREE_R = 0.56;
+const TREE_Y = 0.34;
+
 export class DeviceLayer {
   private rigs = new Map<string, DeviceRig>();
   /** the roof reindeer's moving parts (xmas_lights with `reindeer`), posed while it greets the sleigh */
@@ -254,11 +261,47 @@ export class DeviceLayer {
    */
   private fitHit(rig: DeviceRig) {
     if (rig.fixedHit) return;
+    if (rig.gifts) return this.fitTree(rig);
     rig.root.updateMatrixWorld(true);
-    const box = new Box3().setFromObject(rig.root);
+    const box = new Box3();
+    rig.root.traverse((o) => {
+      if ((o as Mesh).isMesh) box.union(new Box3().setFromObject(o)); // not its halo (a sprite wider than the thing)
+    });
     const size = box.getSize(new Vector3()).addScalar(0.1);
     rig.hit.scale.set(Math.max(size.x, 0.3), Math.max(size.y, 0.3), Math.max(size.z, 0.3));
     box.getCenter(rig.hit.position);
+  }
+
+  /**
+   * A tree's tap target follows what is drawn: the pot, a cone along the branches up to the star, and a box per
+   * present, all with a finger's margin (min 0.3 m across).
+   */
+  private fitTree(rig: DeviceRig) {
+    const k = rig.baseScaleXYZ ?? [1, 1, 1];
+    const m = Math.max(0.05, 0.15 - TREE_R * k[0]) / k[0];
+    const my = 0.05 / k[1];
+    const profile: [number, number][] = [
+      [0, 0],
+      [0.2 + m, 0],
+      [0.2 + m, TREE_Y - my],
+      [TREE_R + m, TREE_Y - my],
+      [0.075 + m, 1.54],
+      [0.075 + m, 1.7 + my],
+      [0, 1.7 + my],
+    ];
+    const parts: BufferGeometry[] = [new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)), 18)];
+    rig.gifts!.updateMatrix();
+    const g = rig.gifts!.scale;
+    for (const s of (rig.gifts!.userData.spots ?? []) as GiftSpot[])
+      parts.push(new BoxGeometry(s.w + 0.05 / g.x, s.h + 0.05 / g.y, s.d + 0.05 / g.z).rotateY(s.rot).translate(s.x, s.y + s.h / 2, s.z).applyMatrix4(rig.gifts!.matrix));
+    const merged = mergeGeometries(parts);
+    parts.forEach((p) => p.dispose());
+    rig.hit.geometry.dispose();
+    rig.hit.geometry = merged;
+    (rig.hit.material as Material).side = DoubleSide;
+    rig.hit.position.copy(rig.root.position);
+    rig.hit.rotation.copy(rig.root.rotation);
+    rig.hit.scale.set(...k);
   }
 
   private hide(rig: DeviceRig, o: Object3D | undefined) {
@@ -706,6 +749,7 @@ export class DeviceLayer {
     for (const rig of this.rigs.values())
       if (rig.gifts) {
         this.fillGifts(rig.gifts);
+        this.fitHit(rig);
         changed = true;
       }
     return changed;
@@ -723,6 +767,7 @@ export class DeviceLayer {
           { x: -0.32, z: 0.26, y: 0, w: 0.18, h: 0.22, d: 0.18, rot: -0.3, color: 1, ribbon: 1 },
           { x: 0.1, z: 0.42, y: 0, w: 0.16, h: 0.1, d: 0.14, rot: 0.9, color: 2, ribbon: 2 },
         ];
+    group.userData.spots = spots; // for its tap target
     const byColor = new Map<number, BufferGeometry[]>();
     const put = (color: number, b: GiftBox) => {
       const geo = new BoxGeometry(...b.size).rotateY(b.rot).translate(...b.pos);
@@ -1203,9 +1248,16 @@ export class DeviceLayer {
     this.windows.clear();
   }
 
+  private onShownWall = (wall?: WallName) => !wall || (this.wallFades.get(wall) ?? 1) >= 0.5;
+
+  /** The devices as drawn (same ones as `hits`), for a tap on something in front of a resident. */
+  drawn(): DrawnThing[] {
+    return [...this.rigs.values()].filter((r) => this.onShownWall(r.wall)).map((r) => ({ entity: r.cfg.entity, meshes: drawnMeshes(r.root) }));
+  }
+
   /** Tap targets: the devices and windows on walls that are not cut away. */
   hits(): Mesh[] {
-    const shown = (wall?: WallName) => !wall || (this.wallFades.get(wall) ?? 1) >= 0.5;
+    const shown = this.onShownWall;
     return [...this.rigs.values()]
       .filter((r) => shown(r.wall))
       .map((r) => r.hit)
