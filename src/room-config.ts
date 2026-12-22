@@ -311,7 +311,7 @@ export function resolveRoom(cfg: unknown): RoomSpec {
     });
   }
   if (cfg.climbs !== undefined) {
-    const msg = `${where("climbs")} must be a list of { name, path: [[x, y, 0], …, [x, y, z]], facing? } (from the floor up to a place a resident climbs to, inside the room)`;
+    const msg = `${where("climbs")} must be a list of { name, path: [[x, y, 0], …, [x, y, z]], facing?, jump? } (from the floor up to a place a resident climbs to, inside the room)`;
     if (!Array.isArray(cfg.climbs) || cfg.climbs.length > 8) throw new Error(`${msg}, at most 8`);
     room.climbs = cfg.climbs.map((c, i) => {
       const at = where(`climbs[${i}]`);
@@ -325,7 +325,9 @@ export function resolveRoom(cfg: unknown): RoomSpec {
       if (path[0][2] !== 0) throw new Error(`${at}.path must start on the floor (z 0)`);
       if (path[path.length - 1][2] < 0.1) throw new Error(`${at}.path must end up high (z of its last point 0.1 or more)`);
       if (c.facing !== undefined && (typeof c.facing !== "number" || !Number.isFinite(c.facing))) throw new Error(`${at}.facing must be degrees (0 east, 90 south)`);
-      return { name: c.name.trim(), path, ...(typeof c.facing === "number" ? { heading: (c.facing * Math.PI) / 180 } : {}) };
+      if (c.jump !== undefined && typeof c.jump !== "boolean") throw new Error(`${at}.jump must be true or false`);
+      if (c.jump && path.length !== 2) throw new Error(`${at}.path must have two points with jump: true (where it takes off and where it lands)`);
+      return { name: c.name.trim(), path, ...(c.jump ? { jump: true as const } : {}), ...(typeof c.facing === "number" ? { heading: (c.facing * Math.PI) / 180 } : {}) };
     });
   }
   if (cfg.printer !== undefined) room.printer = resolvePrinter(cfg.printer, room);

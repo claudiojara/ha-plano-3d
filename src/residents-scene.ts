@@ -13,14 +13,12 @@ import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from "three";
 import type { PetPoseIn } from "./live-events";
 import type { ResidentCommand } from "./resident-actions";
 import { buildResidentPet, type ResidentModel3D } from "./resident-model";
-import type { Resident, Spot } from "./residents";
-import { GLB_SIZE, route, type XYZ } from "./residents";
+import type { Resident, Route, Spot } from "./residents";
+import { GLB_SIZE, route, walkAt } from "./residents";
 import type { RoomSpec } from "./room";
 
-/** A walk: through `pts` (room x, y and height z), each stretch taking `segMs[i]`; eased at both ends. */
-interface Walk {
-  pts: XYZ[];
-  segMs: number[];
+/** A walk along a route (walkAt), from `start`. */
+interface Walk extends Route {
   start: number;
   ms: number;
   to: Spot;
@@ -141,7 +139,7 @@ export class ResidentsLayer {
     if ("go" in cmd) this.go(id, cmd.go, animate, now);
     else if ("spin" in cmd) {
       if (animate && this.motion) {
-        const { pitch: _p, ...at } = rig.walk ? this.posOf(rig, now) : { ...rig.at, pitch: 0 };
+        const { pitch: _p, still: _s, ...at } = rig.walk ? this.posOf(rig, now) : { ...rig.at, pitch: 0, still: false };
         rig.walk = undefined;
         rig.at = { ...at, pose: "sit" };
         rig.spin = { start: now, ms: SPIN_TURN_MS * cmd.spin, from: at.heading, turns: cmd.spin };
@@ -171,7 +169,7 @@ export class ResidentsLayer {
     if (!rig) return false;
     const target = rig.walk?.to ?? rig.at;
     if (target.x === to.x && target.y === to.y && target.pose === to.pose && target.heading === to.heading && target.climb === to.climb && (target.z ?? 0) === (to.z ?? 0)) return false;
-    const { pitch: _p, ...from } = rig.walk ? this.posOf(rig, now) : { ...rig.at, pitch: 0 };
+    const { pitch: _p, still: _s, ...from } = rig.walk ? this.posOf(rig, now) : { ...rig.at, pitch: 0, still: false };
     rig.spin = undefined;
     const dist = Math.hypot(to.x - from.x, to.y - from.y, (to.z ?? 0) - (from.z ?? 0));
     if (!animate || (dist < 0.05 && from.climb === to.climb)) {
@@ -180,29 +178,16 @@ export class ResidentsLayer {
       this.put(rig, { ...to, state: to.pose, gait: 0 });
       return true;
     }
-    const { pts, segMs } = route(this.room, from, to);
-    rig.walk = { pts, segMs, start: now, ms: Math.max(1, segMs.reduce((a, b) => a + b, 0)), to };
+    const way = route(this.room, from, to);
+    rig.walk = { ...way, start: now, ms: Math.max(1, way.segMs.reduce((a, b) => a + b, 0)), to };
     return true;
   }
 
-  private posOf(rig: Rig, now: number): Spot & { pitch: number } {
+  private posOf(rig: Rig, now: number): Spot & { pitch: number; still: boolean } {
     const w = rig.walk!;
-    let t = smooth(Math.min(1, (now - w.start) / w.ms)) * w.ms;
-    let heading = rig.at.heading;
-    for (let i = 0; i < w.segMs.length; i++) {
-      const [a, b] = [w.pts[i], w.pts[i + 1]];
-      const flat = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (flat > 1e-3) heading = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      if (t <= w.segMs[i] || i === w.segMs.length - 1) {
-        const f = w.segMs[i] ? Math.min(1, t / w.segMs[i]) : 1;
-        const z = a[2] + (b[2] - a[2]) * f;
-        // nose up (or down) the ladder, a little less than the slope
-        const pitch = Math.atan2(b[2] - a[2], Math.max(flat, 1e-3)) * 0.7;
-        return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, heading, pose: "sit", pitch, ...(z > 1e-3 ? { z } : {}), ...(w.to.climb !== undefined && i >= w.segMs.length - 1 ? { climb: w.to.climb } : {}) };
-      }
-      t -= w.segMs[i];
-    }
-    return { ...w.to, pitch: 0 };
+    const p = walkAt(w, now - w.start);
+    const top = w.to.climb !== undefined && p.seg >= w.segMs.length - 1;
+    return { x: p.x, y: p.y, heading: p.heading ?? rig.at.heading, pose: "sit", pitch: p.pitch, still: p.still, ...(p.z > 1e-3 ? { z: p.z } : {}), ...(top ? { climb: w.to.climb } : {}) };
   }
 
   /** Advances the walks and the animations (~30 fps). Keeps the loop alive only while something moves. */
@@ -234,7 +219,7 @@ export class ResidentsLayer {
         } else {
           keep = true;
           const p = this.posOf(rig, now);
-          this.put(rig, { ...p, state: "walk", gait: ((now - w.start) / 1000) * 9 });
+          this.put(rig, { ...p, state: "walk", gait: p.still ? 0 : ((now - w.start) / 1000) * 9 });
         }
       }
       const sp = rig.spin;

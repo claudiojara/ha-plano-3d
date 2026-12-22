@@ -261,6 +261,8 @@ export interface PetPoseIn {
   z?: number;
   /** nose up (radians) while it climbs */
   pitch?: number;
+  /** its legs hold still while it moves (leaping onto a sofa: the crouch, the flight, the landing) */
+  still?: boolean;
 }
 
 export interface PetModel3D {

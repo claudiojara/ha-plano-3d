@@ -102,7 +102,7 @@ export function roomToConfig(room: RoomSpec): RawConfig {
   if (room.shelf) out.shelf = room.shelf.map((c) => ({ box: [c.x0, c.x1, c.y0, c.y1, c.z0, c.z1], ...(c.stacksOnly ? { stacks_only: true } : {}) }));
   if (room.photos) out.photos = room.photos;
   if (room.places) out.places = room.places.map((p) => ({ name: p.name, at: p.at }));
-  if (room.climbs) out.climbs = room.climbs.map((c) => ({ name: c.name, path: c.path, ...(c.heading !== undefined ? { facing: Math.round(((c.heading * 180) / Math.PI) * 100) / 100 } : {}) }));
+  if (room.climbs) out.climbs = room.climbs.map((c) => ({ name: c.name, path: c.path, ...(c.jump ? { jump: true } : {}), ...(c.heading !== undefined ? { facing: Math.round(((c.heading * 180) / Math.PI) * 100) / 100 } : {}) }));
   return out;
 }
 

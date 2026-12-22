@@ -53,6 +53,9 @@ describe("resident places", () => {
       expect(isFree(GENERIC_ROOM, [s.x, s.y])).toBe(true);
       expect(s.pose).toBe("sit");
     }
+    // a big own model keeps its wider place to the side here too
+    const side = (size?: number) => placeSpot(places[1], GENERIC_ROOM, 1, size).x - placeSpot(places[1], GENERIC_ROOM, 0).x;
+    expect(side(0.64)).toBeGreaterThan(side() + 0.15);
     expect(placeSpot(places[1], GENERIC_ROOM, 0).heading).toBeCloseTo(-Math.PI / 2);
   });
 

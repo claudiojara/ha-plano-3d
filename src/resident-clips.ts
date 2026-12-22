@@ -72,6 +72,7 @@ export class ClipPlayer {
   /** an order waiting to start (it starts once the resident is up and not walking) */
   private pending?: { clip: string; loops: number; ms?: number };
   private sitting = false;
+  private legsStill = false;
 
   constructor(
     root: Object3D,
@@ -89,6 +90,11 @@ export class ClipPlayer {
   /** What the card wants: resting, walking or asleep. */
   setState(state: ClipState) {
     this.target = state;
+  }
+
+  /** Walking, its legs hold still (true) while it leaps, then go on (false). */
+  setStill(on: boolean) {
+    this.legsStill = on;
   }
 
   /**
@@ -176,6 +182,7 @@ export class ClipPlayer {
     this.changed = false;
     this.step(now);
     if (!this.busy && !this.changed) return false;
+    if (this.phase?.kind === "walk" && this.current) this.current.timeScale = this.legsStill ? 0 : WALK_TIME_SCALE;
     this.mixer.update(dt);
     return true;
   }

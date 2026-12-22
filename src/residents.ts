@@ -208,9 +208,10 @@ const OFFSETS: XY[] = [
 
 /**
  * The spot for resident number `index` doing `goal`: the TV -> 1.3 m in front of the screen, facing it;
- * a zone -> its centre; sleep and home -> the home point. Always nudged to a free floor point.
+ * a zone -> its centre; sleep and home -> the home point. Always nudged to a free floor point. `size`: its own
+ * model's (Resident.size), if it has one.
  */
-export function spotFor(goal: Goal, room: RoomSpec, index: number): Spot {
+export function spotFor(goal: Goal, room: RoomSpec, index: number, size?: number): Spot {
   const obs = obstacles(room);
   let base: XY;
   let heading: number | null = null;
@@ -222,16 +223,18 @@ export function spotFor(goal: Goal, room: RoomSpec, index: number): Spot {
     const [x0, x1, y0, y1] = goal.zone.area;
     base = [(x0 + x1) / 2, (y0 + y1) / 2];
   } else base = homePoint(room);
-  return restSpot(room, base, index, heading, goal.activity === "sleep" ? "sleep" : "sit", obs);
+  return restSpot(room, base, index, heading, goal.activity === "sleep" ? "sleep" : "sit", size, obs);
 }
 
 /**
  * Where resident number `index` rests near `base`: offset per resident, nudged to a free floor point, facing
  * `heading` or (null) the room's centre, a little turned per resident.
  */
-export function restSpot(room: RoomSpec, base: XY, index: number, heading: number | null, pose: Pose, obs = obstacles(room)): Spot {
+export function restSpot(room: RoomSpec, base: XY, index: number, heading: number | null, pose: Pose, size?: number, obs = obstacles(room)): Spot {
   const off = OFFSETS[index % OFFSETS.length];
-  const p = freeSpot(room, [base[0] + off[0], base[1] + off[1]], obs);
+  // a model longer than the biggest default needs more room beside the others
+  const k = Math.max(1, (size ?? 0) / GLB_SIZE.cat);
+  const p = freeSpot(room, [base[0] + off[0] * k, base[1] + off[1] * k], obs);
   if (heading === null) {
     // facing the room's centre (towards the people / the middle), a little turned per resident
     const c: XY = [room.size.length / 2, room.size.depth / 2];
@@ -297,16 +300,37 @@ export type XYZ = [number, number, number];
 /** Up and down a pet ladder (m/s along the slope): slower than on the floor. */
 export const CLIMB_SPEED = 0.32;
 
+/** A leap (room.climbs[].jump): how far above the higher end it flies (m), and how long it crouches before and rests after (ms). */
+export const JUMP_CLEARANCE = 0.15;
+const CROUCH_MS = 180;
+const LAND_MS = 120;
+const G = 9.8;
+
+/** The top of a leap between heights `z0` and `z1`, and the time up to it and down from it (s), as gravity has it. */
+function leap(z0: number, z1: number): { apex: number; up: number; down: number } {
+  const apex = Math.max(z0, z1) + JUMP_CLEARANCE;
+  return { apex, up: Math.sqrt((2 * (apex - z0)) / G), down: Math.sqrt((2 * (apex - z1)) / G) };
+}
+
+/** A way through `pts` (room x, y and height), each stretch taking `segMs[i]`; the stretches in `jumps` are leaps. */
+export interface Route {
+  pts: XYZ[];
+  segMs: number[];
+  jumps?: number[];
+}
+
 /**
  * The way from `from` to `to` (room x, y and height), each stretch with its time (ms): down its ladder first when it
  * is up high somewhere else, across the floor (round the furniture), and up the ladder of `to` when that is up
- * high. On the same place up high: straight there.
+ * high. On the same place up high: straight there. A climb with `jump` is one leap instead of a ladder: a short
+ * crouch, the flight and a short rest on landing.
  */
-export function route(room: RoomSpec, from: Spot, to: Spot): { pts: XYZ[]; segMs: number[] } {
+export function route(room: RoomSpec, from: Spot, to: Spot): Route {
   const climbs = room.climbs ?? [];
   const on = (c: number | undefined) => (c !== undefined ? climbs[c] : undefined);
   const pts: XYZ[] = [[from.x, from.y, from.z ?? 0]];
   const segMs: number[] = [];
+  const jumps: number[] = [];
   const climbTo = (q: XYZ) => {
     const p = pts[pts.length - 1];
     const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
@@ -314,12 +338,22 @@ export function route(room: RoomSpec, from: Spot, to: Spot): { pts: XYZ[]; segMs
     pts.push(q);
     segMs.push((d / CLIMB_SPEED) * 1000);
   };
+  const jumpTo = (q: XYZ) => {
+    const p = pts[pts.length - 1];
+    const l = leap(p[2], q[2]);
+    pts.push(p, q, q);
+    jumps.push(segMs.length + 1);
+    segMs.push(CROUCH_MS, (l.up + l.down) * 1000, LAND_MS);
+  };
   if (from.climb !== undefined && from.climb === to.climb) {
     climbTo([to.x, to.y, to.z ?? 0]);
     return { pts, segMs };
   }
   const down = on(from.climb);
-  if (down) for (const q of [...down.path].reverse()) climbTo(q);
+  if (down?.jump) {
+    climbTo(down.path[down.path.length - 1]);
+    jumpTo(down.path[0]);
+  } else if (down) for (const q of [...down.path].reverse()) climbTo(q);
   const up = on(to.climb);
   const floorEnd: XY = up ? [up.path[0][0], up.path[0][1]] : [to.x, to.y];
   const last = pts[pts.length - 1];
@@ -333,8 +367,76 @@ export function route(room: RoomSpec, from: Spot, to: Spot): { pts: XYZ[]; segMs
     });
   }
   if (up) {
-    for (const q of up.path) climbTo(q);
+    if (up.jump) jumpTo(up.path[up.path.length - 1]);
+    else for (const q of up.path) climbTo(q);
     climbTo([to.x, to.y, to.z ?? 0]);
   }
-  return { pts, segMs };
+  return { pts, segMs, ...(jumps.length ? { jumps } : {}) };
+}
+
+const smooth = (x: number) => x * x * (3 - 2 * x);
+
+/** Where a resident is on its way. */
+export interface WayPoint {
+  x: number;
+  y: number;
+  z: number;
+  /** the way it faces (radians); undefined while it has not moved yet */
+  heading?: number;
+  /** nose up (radians) */
+  pitch: number;
+  /** the stretch it is on */
+  seg: number;
+  /** flying in a leap */
+  air: boolean;
+  /** crouching, flying or landing: its legs hold still */
+  still: boolean;
+}
+
+/**
+ * The point of route `r` at `ms` from its start. Eased at both ends of the whole way; with leaps, at both ends of
+ * each walk between them (a leap keeps its own time: evenly forward, up and down as gravity has it).
+ */
+export function walkAt(r: Route, ms: number): WayPoint {
+  const n = r.segMs.length;
+  const isJump = (i: number) => !!r.jumps?.includes(i);
+  const isHold = (i: number) => isJump(i - 1) || isJump(i + 1); // the crouch and the landing
+  // the stretches eased together: [i0, i1)
+  let i0 = 0;
+  let t = Math.max(0, ms);
+  for (;;) {
+    let i1 = n;
+    if (r.jumps) {
+      i1 = i0 + 1;
+      if (!isJump(i0) && !isHold(i0)) while (i1 < n && !isJump(i1) && !isHold(i1)) i1++;
+    }
+    const len = r.segMs.slice(i0, i1).reduce((a, b) => a + b, 0);
+    if (t <= len || i1 >= n) {
+      t = isJump(i0) ? Math.min(t, len) : smooth(Math.min(1, t / (len || 1))) * len;
+      break;
+    }
+    t -= len;
+    i0 = i1;
+  }
+  let i = i0;
+  while (i < n - 1 && t > r.segMs[i]) t -= r.segMs[i++];
+  const f = r.segMs[i] ? Math.min(1, t / r.segMs[i]) : 1;
+  const [a, b] = [r.pts[i], r.pts[i + 1]];
+  let heading: number | undefined;
+  // facing the way it goes; crouching, already towards where it leaps
+  for (let k = isJump(i + 1) ? i + 1 : i; k >= 0 && heading === undefined; k--) {
+    const [p, q] = [r.pts[k], r.pts[k + 1]];
+    if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-3) heading = Math.atan2(q[1] - p[1], q[0] - p[0]);
+  }
+  const flat = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  let z = a[2] + (b[2] - a[2]) * f;
+  // nose up (or down) the ladder, a little less than the slope
+  let pitch = Math.atan2(b[2] - a[2], Math.max(flat, 1e-3)) * 0.7;
+  if (isJump(i)) {
+    const l = leap(a[2], b[2]);
+    const s = f * (l.up + l.down) - l.up; // seconds from the top
+    z = l.apex - (G * s * s) / 2;
+    pitch = Math.atan2(-G * s, Math.max(flat, 1e-3) / (l.up + l.down)) * 0.5;
+  }
+  return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, z, heading, pitch, seg: i, air: isJump(i) && f < 1, still: isJump(i) || isHold(i) };
 }

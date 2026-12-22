@@ -72,6 +72,25 @@ describe("resident clips", () => {
     expect(m.b.position.x).toBeCloseTo(X.walk);
   });
 
+  it("leaping, its legs hold still in the middle of a step, then walk on", () => {
+    const root = new Group();
+    const b = new Object3D();
+    b.name = "b";
+    root.add(b);
+    const p = new ClipPlayer(root, [new AnimationClip("walk", 1, [new VectorKeyframeTrack("b.position", [0, 1], [0, 0, 0, 1, 0, 0])])]);
+    p.setState("walk");
+    run(p, 0, 330);
+    p.setStill(true);
+    p.tick(363, true);
+    const x = b.position.x;
+    run(p, 396, 700);
+    expect(b.position.x).toBeCloseTo(x);
+    expect(p.busy).toBe(true); // it is still on its way
+    p.setStill(false);
+    run(p, 733, 800);
+    expect(b.position.x).not.toBeCloseTo(x);
+  });
+
   it("without motion it holds the pose of its state and asks for nothing more", () => {
     const m = model();
     const p = new ClipPlayer(m.root, m.clips);

@@ -104,9 +104,9 @@ export function residentPlaces(room: RoomSpec, presence: readonly PresenceSensor
 }
 
 /** Where resident number `index` stands at `place` (a free floor point near it; up high, the top of its climb), awake. */
-export function placeSpot(place: Place, room: RoomSpec, index: number): Spot {
+export function placeSpot(place: Place, room: RoomSpec, index: number, size?: number): Spot {
   if (place.climb !== undefined) return { x: place.at[0], y: place.at[1], z: place.z ?? 0, climb: place.climb, heading: place.heading ?? 0, pose: "sit" };
-  return restSpot(room, place.at, index, place.heading ?? null, "sit");
+  return restSpot(room, place.at, index, place.heading ?? null, "sit", size);
 }
 
 /**
@@ -171,6 +171,8 @@ export interface StepContext {
   places: readonly Place[];
   /** its number among the residents (residents side by side at a place) */
   index: number;
+  /** its own model's size (Resident.size) */
+  size?: number;
   rand: () => number;
   /** false once the program was stopped or replaced: what is left of the step is skipped */
   live: () => boolean;
@@ -187,7 +189,7 @@ export async function runStep(step: Step, d: ResidentDriver, ctx: StepContext): 
     if (!place) return;
     await d.command({ sit: false });
     await wake();
-    if (ctx.live()) await d.command({ go: placeSpot(place, ctx.room, ctx.index) });
+    if (ctx.live()) await d.command({ go: placeSpot(place, ctx.room, ctx.index, ctx.size) });
     return;
   }
   const def = ACTS.find((a) => a.id === step.act);
@@ -234,7 +236,7 @@ export async function runStep(step: Step, d: ResidentDriver, ctx: StepContext): 
       if (!place) return;
       await d.command({ sit: false });
       await wake();
-      if (ctx.live()) await d.command({ go: placeSpot(place, ctx.room, ctx.index) });
+      if (ctx.live()) await d.command({ go: placeSpot(place, ctx.room, ctx.index, ctx.size) });
       return;
     }
     case "down": {

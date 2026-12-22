@@ -4306,7 +4306,7 @@ export class HaSalon3dCard extends LitElement {
       return;
     }
     const goal = residentGoal({ tvOn: this.tvOnForResidents(), lights: cfg.lights.map((l) => l.entity), presence: cfg.presence, states: this.states }, this.residentGoalNow?.zone?.entity);
-    const spots = cfg.residents.map((_, i) => spotFor(goal, cfg.room, i));
+    const spots = cfg.residents.map((r, i) => spotFor(goal, cfg.room, i, r.size));
     const same = this.residentGoalNow && this.residentGoalNow.activity === goal.activity && this.residentGoalNow.zone?.entity === goal.zone?.entity;
     if (!this.residentsShown) {
       this.stopResidents(); // a new scene or list: no order carries over
@@ -4403,7 +4403,7 @@ export class HaSalon3dCard extends LitElement {
       command: (cmd: Parameters<NonNullable<typeof this.scene>["commandResident"]>[1]) => this.scene?.commandResident(id, cmd, this.residentAnimate()) ?? Promise.resolve(),
     };
     // without motion every step is instant: a program runs once
-    const done = await c.runner.run(steps, repeat && this.residentAnimate(), (s, live) => runStep(s, driver, { room: cfg.room, places, index, rand: Math.random, live }), () => this._tick++);
+    const done = await c.runner.run(steps, repeat && this.residentAnimate(), (s, live) => runStep(s, driver, { room: cfg.room, places, index, size: cfg.residents[index]?.size, rand: Math.random, live }), () => this._tick++);
     if (!done) return;
     c.until = Date.now() + MANUAL_HOLD_MS;
     c.timer = setTimeout(() => this.freeResident(id), MANUAL_HOLD_MS);
@@ -4435,7 +4435,7 @@ export class HaSalon3dCard extends LitElement {
     if (!cfg || !scene || !goal || index < 0) return;
     const animate = this.residentAnimate();
     await scene.commandResident(id, { sit: false }, animate);
-    const spot = spotFor(goal, cfg.room, index);
+    const spot = spotFor(goal, cfg.room, index, cfg.residents[index].size);
     const at = scene.residentInfo(id)?.at;
     if (at?.pose === "sleep" && spot.pose !== "sleep") await scene.commandResident(id, { go: { ...at, pose: "sit" } }, animate);
     if (!this.obeying(id)) scene.moveResident(id, spot, animate);

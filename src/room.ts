@@ -30,6 +30,8 @@ export interface Climb {
   path: [number, number, number][];
   /** radians, room x/y (0 = +x) */
   heading?: number;
+  /** no ladder: it leaps from the first point to the last (and back down) */
+  jump?: true;
 }
 
 /** A soft contact shadow on the floor under the piece: one for the whole piece, or one per cluster of touching boxes (chairs). */

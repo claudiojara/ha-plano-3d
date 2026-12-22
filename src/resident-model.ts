@@ -81,7 +81,8 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
     last = { p, t };
     if (!own) return fallback?.place(p, t);
     player?.setState(stateOf(p));
-    const hop = p.state === "walk" && !player?.has("walk") ? hopHeight(size, p.gait) : 0;
+    player?.setStill(!!p.still);
+    const hop = p.state === "walk" && !p.still && !player?.has("walk") ? hopHeight(size, p.gait) : 0;
     own.position.set(...world(p.x, p.y, 0.012 + (p.z ?? 0) + hop));
     // room heading (x/y plane) -> rotation about world y; the model faces +z (glTF's front, like the built-in
     // pets and Tripo's models), turned by the resident's own `turn` when it does not; then the nose up the

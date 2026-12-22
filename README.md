@@ -1465,8 +1465,8 @@ residents:                    # o una lista propia (máx. 4)
 
 **Modelo propio** (`glb:`). Una mascota real hecha con un generador de modelos 3D (Tripo, TRELLIS, Hunyuan3D…) vive
 en la sala en vez del modelo de cajitas. El archivo se pide una vez por página (lo comparten todas las tarjetas) y,
-hasta que llega o si no se puede leer, se ve el aspecto de `model`. Se escala a `size`, se apoya en el piso y gira hacia
-donde va. Sin animaciones es una pose fija: al caminar da saltitos y duerme y se sienta en la misma pose.
+hasta que llega o si no se puede leer, se ve el aspecto de `model`. Se escala a `size` (con más de 0,42 descansa
+más separado de los demás, en proporción), se apoya en el piso y gira hacia donde va. Sin animaciones es una pose fija: al caminar da saltitos y duerme y se sienta en la misma pose.
 
 **Con animaciones** (un modelo con esqueleto y clips con estos nombres; puede faltar cualquiera): `walk` al caminar (en el
 lugar, la tarjeta lo mueve; se reproduce 2,2× más rápido, al paso de los habitantes), y en reposo una pose quieta
@@ -1486,7 +1486,8 @@ lectores de pantalla). Tiene tres partes:
 - **Ir a**: «Su lugar» (donde descansa), «Frente a la TV» y los lugares de la sala. Son los de `room.places` o, si no
   hay, los objetivos de las vistas con nombre («Living», «Comedor»…). Al final van las zonas de `presence`. Un lugar a
   menos de 60 cm de otro anterior no se repite. Con `room.climbs`, también los lugares en alto («Sillón»): sube por su
-  escalera (más lento, la nariz hacia arriba) y, para ir a otro lado, baja por ella primero. Arriba puede acostarse,
+  escalera (más lento, la nariz hacia arriba) y, para ir a otro lado, baja por ella primero. Con `jump: true` no hay
+  escalera: se agacha un instante y sube (y baja) de un salto. Arriba puede acostarse,
   dar saltitos, regalonear…
 - **Acciones**: pasear (tres puntos libres de la sala y de vuelta), dar vueltas (dos, en el lugar), sentarse,
   acostarse, levantarse, subirse y bajarse (con `room.climbs`: al primer lugar en alto y al pie de su escalera),
@@ -1515,6 +1516,10 @@ room:
         - [3.7, 1.89, 0.43]
         - [3.82, 2.42, 0.5]   # el último punto es el lugar
       facing: -90             # opcional; adónde mira arriba (grados: 0 este, 90 sur); si no, hacia donde subió
+    - name: Sofá              # sin escalera: sube y baja de un salto
+      jump: true              # con dos puntos: de dónde salta (en el piso, frente al borde) y dónde cae
+      path: [[1.5, 1.2, 0], [1.5, 2, 0.45]]
+      facing: -90
   furniture:
     - { element: escalera_mascota, at: [3.92, 1.89], facing: E }   # paralela al frente del sofá; turn: 28 la giraría
 ```

@@ -257,6 +257,13 @@ describe("room.climbs and turned pieces", () => {
     expect(() => resolveRoom({ ...base, climbs: [{ name: "x", path: [[1, 1, 0], [1, 1.5, 0.05]] }] })).toThrow(/up high/);
     expect(() => resolveRoom({ ...base, climbs: [{ name: "x", path: [[1, 1, 0], [9, 1.5, 0.5]] }] })).toThrow(/inside the room/);
     expect(() => resolveRoom({ ...base, climbs: [{ name: "x", path: [[1, 1, 0]] }] })).toThrow(/climbs/);
+    // `jump: true`: a leap instead of a ladder, from its first point to its last (the editor keeps it)
+    const jump = { ...base, climbs: [{ name: "x", path: [[1, 1, 0], [1, 1.5, 0.5]], jump: true }] };
+    expect(resolveRoom(jump).climbs![0].jump).toBe(true);
+    expect(roomToConfig(resolveRoom(jump))).toMatchObject({ climbs: jump.climbs });
+    expect(r.climbs![0]).not.toHaveProperty("jump");
+    expect(() => resolveRoom({ ...base, climbs: [{ name: "x", path: [[1, 1, 0], [1, 1.5, 0.5]], jump: "yes" }] })).toThrow(/jump/);
+    expect(() => resolveRoom({ ...base, climbs: [{ name: "x", path: [[1, 1, 0], [1, 1.2, 0.2], [1, 1.5, 0.5]], jump: true }] })).toThrow(/jump/);
     // the editor writes places and climbs back
     const cfg = { ...base, places: [{ name: "Cocina", at: [4, 1] }], climbs: [{ name: "Sillón", path: [[1, 1, 0], [1, 1.5, 0.5]], facing: -90 }] };
     expect(roomToConfig(resolveRoom(cfg))).toMatchObject({ places: cfg.places, climbs: cfg.climbs });
