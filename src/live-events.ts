@@ -5,6 +5,7 @@
  * long-haired cat with a bow tie, a small terrier, a tiny big-eared puppy), with a simple walk cycle (leg
  * swing, tail wag) and a sit pose. Which games and pets exist comes from the `live:` config.
  */
+import { leapPose, leapRoot, type LeapAt } from "./leap";
 import { AdditiveBlending, Group, Object3D, Sprite, SpriteMaterial, type Texture } from "three";
 import type { RoomSpec } from "./room";
 import { petPose, type GameModel, type LiveEvent, type PetModel } from "./live-mode";
@@ -261,8 +262,12 @@ export interface PetPoseIn {
   z?: number;
   /** nose up (radians) while it climbs */
   pitch?: number;
-  /** its legs hold still while it moves (leaping onto a sofa: the crouch, the flight, the landing) */
-  still?: boolean;
+  /** leaping onto a sofa or back down (leap.ts) */
+  leap?: LeapAt;
+  /** how long its steps are, 0 (standing) .. 1 (default) */
+  stride?: number;
+  /** on its way between standing (0) and `sit` (1), whatever its state */
+  sitting?: number;
 }
 
 export interface PetModel3D {
@@ -301,26 +306,47 @@ export function buildPet(model: PetModel, world: (x: number, y: number, z: numbe
   root.add(tail.group);
   disposers.push(() => tail.dispose());
   root.traverse((o) => ((o as { raycast?: unknown }).raycast = () => {}));
+  const [frontZ, backZ] = [spec.hips[0][2], spec.hips[2][2]];
   const place = (p: PetPoseIn, t?: number) => {
     const sleep = p.state === "sleep";
-    const sit = p.state === "sit";
-    root.position.set(...world(p.x, p.y, 0.012 + (p.z ?? 0)));
-    // room heading (x/y plane) -> rotation about world y, model faces +z
+    const sit = p.sitting ?? (p.state === "sit" ? 1 : 0);
+    const up = 1 - sit;
+    const l = p.leap && !sleep ? leapPose(p.leap) : undefined;
+    // each pair of legs of a leap: how high its hips are kept, and how far ahead of their paws they are
+    const reach = (swing: number, bend: number) => ({ swing, fold: 1 - 0.45 * bend, drop: spec.leg.h * (1 - (1 - 0.45 * bend) * Math.cos(swing)), ahead: spec.leg.h * (1 - 0.45 * bend) * Math.sin(swing) });
+    const front = reach(l?.front ?? 0, l?.bendFront ?? 0);
+    const back = reach(l?.back ?? 0, l?.bendBack ?? 0);
+    const hind = l?.hind ?? 0.5;
+    // the paws it stands on stay put: the body goes ahead of them (or sits back) and pitches about them
+    const root0 = leapRoot((l?.pitch ?? 0) * up, (backZ - back.ahead) * hind + (frontZ - front.ahead) * (1 - hind));
+    const ahead = ((l ? back.ahead * hind + front.ahead * (1 - hind) : 0) + root0.forward) * up;
+    root.position.set(...world(p.x + Math.cos(p.heading) * ahead, p.y + Math.sin(p.heading) * ahead, 0.012 + (p.z ?? 0) + root0.lift));
+    // room heading (x/y plane) -> rotation about world y, model faces +z; then the nose up
+    root.rotation.order = "YXZ";
     root.rotation.y = Math.atan2(Math.cos(p.heading), Math.sin(p.heading));
-    body.group.rotation.x = sit ? -0.32 : 0;
+    root.rotation.x = -(l?.pitch ?? 0) * up;
+    // the trunk rests on both pairs of hips
+    const drop = ((front.drop + back.drop) / 2) * up;
+    const slope = Math.atan2((back.drop - front.drop) * up, frontZ - backZ);
+    const hipY = spec.hips[0][1];
+    body.group.rotation.x = -0.32 * sit - slope;
     // curled up: the body lies on the floor, the legs folded under it, the tail wrapped around
-    body.group.position.y = sleep ? -spec.leg.h * 0.82 : 0;
+    body.group.position.y = (sleep ? -spec.leg.h * 0.82 : 0) - drop + hipY * (1 - Math.cos(slope));
+    body.group.position.z = hipY * Math.sin(slope);
     body.group.rotation.z = sleep ? 0.18 : 0;
-    legs.forEach((l, i) => {
-      const back = i >= 2;
-      l.visible = !sleep;
-      l.rotation.x = sit ? (back ? -1.3 : 0.15) : sleep ? 0 : Math.sin(p.gait + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.55;
-      l.position.y = spec.hips[i][1] - (sit && back ? spec.leg.h * 0.45 : 0);
+    legs.forEach((g, i) => {
+      const hindLeg = i >= 2;
+      const r = hindLeg ? back : front;
+      g.visible = !sleep;
+      const swing = l ? r.swing : Math.sin(p.gait + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.55 * (p.stride ?? 1);
+      g.rotation.x = sleep ? 0 : swing * up + (hindLeg ? -1.3 : 0.15) * sit;
+      g.scale.y = 1 - (1 - r.fold) * up;
+      g.position.y = spec.hips[i][1] - r.drop * up - (hindLeg ? spec.leg.h * 0.45 * sit : 0);
     });
-    tail.group.position.set(spec.tail.at[0], spec.tail.at[1] - (sleep ? spec.leg.h * 0.8 : 0), spec.tail.at[2]);
+    tail.group.position.set(spec.tail.at[0], spec.tail.at[1] - (sleep ? spec.leg.h * 0.8 : 0) - drop + spec.tail.at[2] * Math.sin(slope), spec.tail.at[2]);
     tail.group.rotation.x = sleep ? -1.45 : -0.6;
     tail.group.rotation.y = sleep ? 0.9 : 0;
-    tail.group.rotation.z = t === undefined || sleep ? 0 : Math.sin(t / (sit ? 520 : 180)) * (sit ? 0.25 : 0.5);
+    tail.group.rotation.z = t === undefined || sleep ? 0 : Math.sin(t / (p.state === "sit" ? 520 : 180)) * (p.state === "sit" ? 0.25 : 0.5);
   };
   return { root, place, dispose: () => disposers.forEach((d) => d()) };
 }

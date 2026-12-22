@@ -7,6 +7,7 @@
  * Pure parts: the config, what a resident does for a set of states, where that is on the floor (clear of
  * furniture) and the walk there. The looks are the Modo vivo pets' (live-events.ts), tinted by `color`.
  */
+import { LEAP_LAND, LEAP_TAKE_OFF, type LeapAt } from "./leap";
 import type { RoomSpec } from "./room";
 import { PET_MODELS, type LiveConfig, type PetModel } from "./live-mode";
 import { zoneHighlighted, type PresenceSensor, type Zone } from "./presence";
@@ -300,10 +301,17 @@ export type XYZ = [number, number, number];
 /** Up and down a pet ladder (m/s along the slope): slower than on the floor. */
 export const CLIMB_SPEED = 0.32;
 
-/** A leap (room.climbs[].jump): how far above the higher end it flies (m), and how long it crouches before and rests after (ms). */
+/** A leap (room.climbs[].jump): how far above the higher end it flies (m), and how long it gets ready before and lands after (ms). */
 export const JUMP_CLEARANCE = 0.15;
-const CROUCH_MS = 180;
-const LAND_MS = 120;
+const PREP_MS = 360;
+const LAND_MS = 360;
+/** Turning round in place before and after a leap (rad/s), at least TURN_MIN_MS. */
+const TURN_SPEED = 4.5;
+const TURN_MIN_MS = 160;
+/** On a way with a leap, a bend sharper than this (rad) is turned in place; a gentler one while walking. */
+const TURN_IN_PLACE = 0.6;
+/** On a way with a leap, its steps grow and fade over this long (ms) at both ends of each walk. */
+const STRIDE_MS = 180;
 const G = 9.8;
 
 /** The top of a leap between heights `z0` and `z1`, and the time up to it and down from it (s), as gravity has it. */
@@ -312,49 +320,100 @@ function leap(z0: number, z1: number): { apex: number; up: number; down: number 
   return { apex, up: Math.sqrt((2 * (apex - z0)) / G), down: Math.sqrt((2 * (apex - z1)) / G) };
 }
 
-/** A way through `pts` (room x, y and height), each stretch taking `segMs[i]`; the stretches in `jumps` are leaps. */
+/**
+ * A way through `pts` (room x, y and height), each stretch taking `segMs[i]`. A way with leaps also says which
+ * stretches they are (`jumps`: the flights, with getting ready before and landing after), which ones only turn round
+ * in place (`turns`), the way it faces at both ends of each one (`faces`, radians) and the climb it is up on (`on`).
+ */
 export interface Route {
   pts: XYZ[];
   segMs: number[];
   jumps?: number[];
+  turns?: number[];
+  faces?: [number, number][];
+  on?: (number | undefined)[];
+}
+
+/** From heading `a` to heading `b`, the short way round (radians). */
+const turnOf = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+const turnMs = (d: number) => Math.max(TURN_MIN_MS, (Math.abs(d) / TURN_SPEED) * 1000);
+
+/** The same way, facing somewhere at every moment: it turns in place towards each leap, at sharp bends and at the end. */
+function facing(r: Route, from: number, to: Spot): Route {
+  const pts = [r.pts[0]];
+  const segMs: number[] = [];
+  const jumps: number[] = [];
+  const turns: number[] = [];
+  const faces: [number, number][] = [];
+  const on: (number | undefined)[] = [];
+  let h = from;
+  const add = (q: XYZ, ms: number, next: number, up: number | undefined) => {
+    pts.push(q);
+    segMs.push(ms);
+    faces.push([h, next]);
+    on.push(up);
+    h = next;
+  };
+  const turnTo = (dir: number, up: number | undefined) => {
+    const d = turnOf(h, dir);
+    if (Math.abs(d) < 0.01) return;
+    turns.push(segMs.length);
+    add(pts[pts.length - 1], turnMs(d), h + d, up);
+  };
+  r.segMs.forEach((ms, i) => {
+    const up = r.on?.[i];
+    const leaps = !!r.jumps?.includes(i + 1); // getting ready: already facing where it leaps
+    const [p, q] = leaps ? [r.pts[i + 1], r.pts[i + 2]] : [r.pts[i], r.pts[i + 1]];
+    const moves = Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-3;
+    const dir = moves ? Math.atan2(q[1] - p[1], q[0] - p[0]) : h;
+    if (leaps || Math.abs(turnOf(h, dir)) > TURN_IN_PLACE) turnTo(dir, up);
+    if (r.jumps?.includes(i)) jumps.push(segMs.length);
+    add(r.pts[i + 1], ms, h + turnOf(h, dir), up);
+  });
+  turnTo(to.heading, to.climb);
+  return { pts, segMs, jumps, turns, faces, on };
 }
 
 /**
  * The way from `from` to `to` (room x, y and height), each stretch with its time (ms): down its ladder first when it
  * is up high somewhere else, across the floor (round the furniture), and up the ladder of `to` when that is up
- * high. On the same place up high: straight there. A climb with `jump` is one leap instead of a ladder: a short
- * crouch, the flight and a short rest on landing.
+ * high. On the same place up high: straight there. A climb with `jump` is one leap instead of a ladder: it turns
+ * towards it, gets ready, flies and lands (leap.ts). `turning`: it faces its way smoothly although it does not leap.
  */
-export function route(room: RoomSpec, from: Spot, to: Spot): Route {
+export function route(room: RoomSpec, from: Spot, to: Spot, turning = false): Route {
   const climbs = room.climbs ?? [];
-  const on = (c: number | undefined) => (c !== undefined ? climbs[c] : undefined);
+  const at = (c: number | undefined) => (c !== undefined ? climbs[c] : undefined);
   const pts: XYZ[] = [[from.x, from.y, from.z ?? 0]];
   const segMs: number[] = [];
   const jumps: number[] = [];
-  const climbTo = (q: XYZ) => {
+  const on: (number | undefined)[] = [];
+  const done = (): Route => (jumps.length || turning ? facing({ pts, segMs, jumps, on }, from.heading, to) : { pts, segMs });
+  const climbTo = (q: XYZ, up?: number) => {
     const p = pts[pts.length - 1];
     const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
     if (d < 1e-3) return;
     pts.push(q);
     segMs.push((d / CLIMB_SPEED) * 1000);
+    on.push(up);
   };
-  const jumpTo = (q: XYZ) => {
+  const jumpTo = (q: XYZ, before?: number, after?: number) => {
     const p = pts[pts.length - 1];
     const l = leap(p[2], q[2]);
     pts.push(p, q, q);
     jumps.push(segMs.length + 1);
-    segMs.push(CROUCH_MS, (l.up + l.down) * 1000, LAND_MS);
+    segMs.push(PREP_MS, (l.up + l.down) * 1000, LAND_MS);
+    on.push(before, undefined, after);
   };
   if (from.climb !== undefined && from.climb === to.climb) {
-    climbTo([to.x, to.y, to.z ?? 0]);
-    return { pts, segMs };
+    climbTo([to.x, to.y, to.z ?? 0], to.climb);
+    return done();
   }
-  const down = on(from.climb);
+  const down = at(from.climb);
   if (down?.jump) {
-    climbTo(down.path[down.path.length - 1]);
-    jumpTo(down.path[0]);
+    climbTo(down.path[down.path.length - 1], from.climb);
+    jumpTo(down.path[0], from.climb);
   } else if (down) for (const q of [...down.path].reverse()) climbTo(q);
-  const up = on(to.climb);
+  const up = at(to.climb);
   const floorEnd: XY = up ? [up.path[0][0], up.path[0][1]] : [to.x, to.y];
   const last = pts[pts.length - 1];
   const floor = walkPath(room, [last[0], last[1]], floorEnd);
@@ -364,14 +423,41 @@ export function route(room: RoomSpec, from: Spot, to: Spot): Route {
     floor.slice(1).forEach((q, i) => {
       pts.push([q[0], q[1], 0]);
       segMs.push((ms * Math.hypot(q[0] - floor[i][0], q[1] - floor[i][1])) / floorLen);
+      on.push(undefined);
     });
   }
   if (up) {
-    if (up.jump) jumpTo(up.path[up.path.length - 1]);
+    if (up.jump) jumpTo(up.path[up.path.length - 1], undefined, to.climb);
     else for (const q of up.path) climbTo(q);
-    climbTo([to.x, to.y, to.z ?? 0]);
+    climbTo([to.x, to.y, to.z ?? 0], to.climb);
   }
-  return { pts, segMs, ...(jumps.length ? { jumps } : {}) };
+  return done();
+}
+
+/** The flight of the leap that stretch `seg` of `r` belongs to (getting ready, flying or landing). */
+const flightOf = (r: Route, seg: number) => [seg, seg + 1, seg - 1].find((i) => r.jumps?.includes(i));
+
+/** Where the leap at stretch `seg` of `r` ends. */
+export function landing(r: Route, seg: number): Spot {
+  const j = flightOf(r, seg)!;
+  const [x, y, z] = r.pts[j + 1];
+  const climb = r.on?.[j + 1];
+  return { x, y, heading: r.faces![j][1], pose: "sit", ...(z > 1e-3 ? { z } : {}), ...(climb !== undefined ? { climb } : {}) };
+}
+
+/** A new destination in the middle of a leap (stretch `seg` of `r`): the same way up to its landing, then on to `to`. */
+export function afterLeap(room: RoomSpec, r: Route, seg: number, to: Spot): Route {
+  const n = flightOf(r, seg)! + 2; // the stretches that stay
+  const next = route(room, landing(r, seg), to, true);
+  const past = (list: number[] | undefined, more: number[] | undefined) => [...(list ?? []).filter((i) => i < n), ...(more ?? []).map((i) => i + n)];
+  return {
+    pts: [...r.pts.slice(0, n + 1), ...next.pts.slice(1)],
+    segMs: [...r.segMs.slice(0, n), ...next.segMs],
+    jumps: past(r.jumps, next.jumps),
+    turns: past(r.turns, next.turns),
+    faces: [...r.faces!.slice(0, n), ...next.faces!],
+    on: [...r.on!.slice(0, n), ...next.on!],
+  };
 }
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
@@ -389,30 +475,38 @@ export interface WayPoint {
   seg: number;
   /** flying in a leap */
   air: boolean;
-  /** crouching, flying or landing: its legs hold still */
-  still: boolean;
+  /** getting ready to leap, flying or landing (leap.ts) */
+  leap?: LeapAt;
+  /** on a way with leaps: how long its steps are (0..1) */
+  stride?: number;
+  /** on a way with leaps: the climb it is up on */
+  climb?: number;
 }
 
 /**
  * The point of route `r` at `ms` from its start. Eased at both ends of the whole way; with leaps, at both ends of
- * each walk between them (a leap keeps its own time: evenly forward, up and down as gravity has it).
+ * each walk and turn between them (a leap keeps its own time: evenly forward, up and down as gravity has it).
  */
 export function walkAt(r: Route, ms: number): WayPoint {
   const n = r.segMs.length;
   const isJump = (i: number) => !!r.jumps?.includes(i);
-  const isHold = (i: number) => isJump(i - 1) || isJump(i + 1); // the crouch and the landing
+  const isHold = (i: number) => isJump(i - 1) || isJump(i + 1); // getting ready and landing
+  const alone = (i: number) => isJump(i) || isHold(i) || !!r.turns?.includes(i);
   // the stretches eased together: [i0, i1)
   let i0 = 0;
   let t = Math.max(0, ms);
+  let stride = 0;
   for (;;) {
     let i1 = n;
     if (r.jumps) {
       i1 = i0 + 1;
-      if (!isJump(i0) && !isHold(i0)) while (i1 < n && !isJump(i1) && !isHold(i1)) i1++;
+      if (!alone(i0)) while (i1 < n && !alone(i1)) i1++;
     }
     const len = r.segMs.slice(i0, i1).reduce((a, b) => a + b, 0);
     if (t <= len || i1 >= n) {
-      t = isJump(i0) ? Math.min(t, len) : smooth(Math.min(1, t / (len || 1))) * len;
+      t = Math.min(t, len);
+      stride = isJump(i0) || isHold(i0) ? 0 : smooth(Math.min(1, t / STRIDE_MS, (len - t) / STRIDE_MS));
+      if (!isJump(i0) && !isHold(i0)) t = smooth(t / (len || 1)) * len;
       break;
     }
     t -= len;
@@ -423,8 +517,13 @@ export function walkAt(r: Route, ms: number): WayPoint {
   const f = r.segMs[i] ? Math.min(1, t / r.segMs[i]) : 1;
   const [a, b] = [r.pts[i], r.pts[i + 1]];
   let heading: number | undefined;
-  // facing the way it goes; crouching, already towards where it leaps
-  for (let k = isJump(i + 1) ? i + 1 : i; k >= 0 && heading === undefined; k--) {
+  if (r.faces) {
+    const [h0, h1] = r.faces[i];
+    const k = r.turns?.includes(i) ? f : smooth(Math.min(1, (f * r.segMs[i]) / turnMs(h1 - h0)));
+    heading = h0 + (h1 - h0) * k;
+  }
+  // facing the way it goes
+  for (let k = i; k >= 0 && heading === undefined; k--) {
     const [p, q] = [r.pts[k], r.pts[k + 1]];
     if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-3) heading = Math.atan2(q[1] - p[1], q[0] - p[0]);
   }
@@ -436,7 +535,11 @@ export function walkAt(r: Route, ms: number): WayPoint {
     const l = leap(a[2], b[2]);
     const s = f * (l.up + l.down) - l.up; // seconds from the top
     z = l.apex - (G * s * s) / 2;
-    pitch = Math.atan2(-G * s, Math.max(flat, 1e-3) / (l.up + l.down)) * 0.5;
+    pitch = 0; // the leap's own pose has it
   }
-  return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, z, heading, pitch, seg: i, air: isJump(i) && f < 1, still: isJump(i) || isHold(i) };
+  const way = { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, z, heading, pitch, seg: i, air: isJump(i) && f < 1 };
+  if (!r.jumps) return way;
+  const j = flightOf(r, i);
+  const k = j === undefined ? 0 : i < j ? LEAP_TAKE_OFF * f : i === j ? LEAP_TAKE_OFF + (LEAP_LAND - LEAP_TAKE_OFF) * f : LEAP_LAND + (1 - LEAP_LAND) * f;
+  return { ...way, stride, climb: r.on?.[i], ...(j !== undefined ? { leap: { k, up: r.pts[j + 1][2] > r.pts[j][2] } } : {}) };
 }

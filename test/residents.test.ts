@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fitModel, hopHeight } from "../src/resident-model";
-import { allLightsOff, freeSpot, isFree, obstacles, parseColor, residentGoal, resolveResidents, route, walkAt, segmentClear, spotFor, walkMs, walkPath, CLIMB_SPEED, type ResidentInput } from "../src/residents";
+import { afterLeap, landing, allLightsOff, freeSpot, isFree, obstacles, parseColor, residentGoal, resolveResidents, route, walkAt, segmentClear, spotFor, walkMs, walkPath, CLIMB_SPEED, type ResidentInput } from "../src/residents";
 import { DEFAULT_LIVE, resolveLive } from "../src/live-mode";
 import { GENERIC_ROOM } from "../src/room-config";
 import { EXAMPLE_HOME } from "../src/examples/example-home";
@@ -172,56 +172,120 @@ describe("climbing (room.climbs)", () => {
 });
 
 describe("jumping up (room.climbs[].jump)", () => {
-  const room = { ...GENERIC_ROOM, climbs: [{ name: "Sillón", jump: true as const, path: [[1, 1, 0], [1, 1.9, 0.52]] as [number, number, number][] }] };
+  const room = { ...GENERIC_ROOM, climbs: [{ name: "Sillón", jump: true as const, path: [[1, 1, 0], [1, 1.9, 0.52]] as [number, number, number][], heading: -Math.PI / 2 }] };
   const floor = { x: 3, y: 1, heading: 0, pose: "sit" as const };
-  const top = { x: 1, y: 1.9, z: 0.52, climb: 0, heading: 0, pose: "sit" as const };
+  const top = { x: 1, y: 1.9, z: 0.52, climb: 0, heading: -Math.PI / 2, pose: "sit" as const };
   const start = (r: ReturnType<typeof route>, seg: number) => r.segMs.slice(0, seg).reduce((a, b) => a + b, 0);
+  const turned = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
 
-  it("one quick leap from the floor to the seat, with a crouch before and a rest after", () => {
+  it("one leap from the floor to the seat: 360 ms getting ready, the flight gravity asks for, 360 ms landing", () => {
     const r = route(room, floor, top);
     expect(r.jumps).toHaveLength(1);
     const j = r.jumps![0];
     expect([r.pts[j], r.pts[j + 1]]).toEqual([[1, 1, 0], [1, 1.9, 0.52]]);
-    expect(r.segMs[j]).toBeGreaterThan(300);
-    expect(r.segMs[j]).toBeLessThan(800);
-    expect(r.segMs[j]).toBeLessThan((Math.hypot(0.9, 0.52) / CLIMB_SPEED) * 1000 * 0.4);
-    expect(r.pts[j - 1]).toEqual(r.pts[j]); // the crouch
+    expect(r.segMs[j]).toBeCloseTo((Math.sqrt((2 * 0.67) / 9.8) + Math.sqrt((2 * 0.15) / 9.8)) * 1000);
+    expect([r.segMs[j - 1], r.segMs[j + 1]]).toEqual([360, 360]);
+    expect(r.pts[j - 1]).toEqual(r.pts[j]);
+    expect(r.pts[j + 2]).toEqual(r.pts[j + 1]);
     expect(r.pts.at(-1)).toEqual([1, 1.9, 0.52]);
     expect(r.segMs.length).toBe(r.pts.length - 1);
   });
 
-  it("in the air it flies over the edge: higher than the seat, nose up then down, evenly forward", () => {
+  it("says how far along the leap it is: 0–0.3 getting ready, 0.3–0.7 in the air, 0.7–1 landing, each in even time", () => {
+    for (const [from, to, up] of [[floor, top, true], [top, floor, false]] as const) {
+      const r = route(room, from, to);
+      const j = r.jumps![0];
+      const at = (seg: number, f: number) => walkAt(r, start(r, seg) + r.segMs[seg] * f);
+      for (const [seg, f, k] of [[j - 1, 0.25, 0.075], [j - 1, 0.75, 0.225], [j, 0.25, 0.4], [j, 0.5, 0.5], [j, 0.75, 0.6], [j + 1, 0.5, 0.85], [j + 1, 0.9, 0.97]]) {
+        expect(at(seg, f).leap?.up).toBe(up);
+        expect(at(seg, f).leap?.k).toBeCloseTo(k, 5);
+      }
+      expect(at(j - 2, 0.5).leap).toBeUndefined();
+    }
+  });
+
+  it("moves forward only in the air, evenly, along the gravity arc over the edge, and never pitches by itself", () => {
     const r = route(room, floor, top);
     const j = r.jumps![0];
-    const t0 = start(r, j);
-    const at = (f: number) => walkAt(r, t0 + r.segMs[j] * f);
-    expect(at(0.5)).toMatchObject({ x: 1, air: true });
-    expect(at(0.5).y).toBeCloseTo(1.45);
-    expect(Math.max(...[0.5, 0.6, 0.7, 0.8].map((f) => at(f).z))).toBeGreaterThan(0.6);
-    expect(at(0.1).pitch).toBeGreaterThan(0.1);
-    expect(at(0.95).pitch).toBeLessThan(0);
-    // turned towards the seat already while it crouches; on its feet, not in the air
-    const crouch = walkAt(r, t0 - 20);
-    expect(crouch.heading).toBeCloseTo(Math.PI / 2);
-    expect(crouch).toMatchObject({ air: false, z: 0 });
-    expect(walkAt(r, start(r, r.segMs.length))).toMatchObject({ x: 1, y: 1.9, z: 0.52, air: false });
+    const at = (seg: number, f: number) => walkAt(r, start(r, seg) + r.segMs[seg] * f);
+    for (const f of [0.05, 0.5, 0.95]) {
+      expect(at(j - 1, f)).toMatchObject({ x: 1, y: 1, z: 0, air: false, pitch: 0 });
+      expect(at(j + 1, f)).toMatchObject({ x: 1, y: 1.9, z: 0.52, air: false, pitch: 0 });
+      expect(at(j, f)).toMatchObject({ air: true, pitch: 0 });
+      expect(at(j, f).y).toBeCloseTo(1 + 0.9 * f);
+    }
+    expect(Math.max(...[0.5, 0.6, 0.7, 0.8].map((f) => at(j, f).z))).toBeCloseTo(0.67, 2);
   });
 
-  it("down with a leap too, then walks on", () => {
-    const r = route(room, top, floor);
+  it("turns in place towards the leap before crouching, and to its resting side after landing: no snap anywhere", () => {
+    for (const [from, to] of [[floor, top], [{ ...top, heading: 0.4 }, floor], [{ ...floor, heading: 2 }, top]]) {
+      const r = route(room, from, to);
+      const total = start(r, r.segMs.length);
+      let last = walkAt(r, 0).heading!;
+      expect(turned(last, from.heading)).toBeLessThan(0.01);
+      for (let t = 0; t <= total; t += 16) {
+        const h = walkAt(r, t).heading!;
+        expect(turned(last, h)).toBeLessThan(0.16);
+        last = h;
+      }
+      expect(turned(walkAt(r, total).heading!, to.heading)).toBeLessThan(0.01);
+      const j = r.jumps![0];
+      const [a, b] = [r.pts[j], r.pts[j + 1]];
+      expect(turned(walkAt(r, start(r, j - 1) + 1).heading!, Math.atan2(b[1] - a[1], b[0] - a[0]))).toBeLessThan(0.01);
+    }
+  });
+
+  it("knows it is on the seat before leaping down and after landing up", () => {
+    const up = route(room, floor, top);
+    expect(walkAt(up, start(up, up.segMs.length) - 5).climb).toBe(0);
+    expect(walkAt(up, 5).climb).toBeUndefined();
+    const down = route(room, { ...top, heading: 1 }, floor);
+    expect(walkAt(down, 5)).toMatchObject({ climb: 0, z: 0.52 });
+    expect(walkAt(down, start(down, down.segMs.length) - 5).climb).toBeUndefined();
+  });
+
+  it("a new order in the air: it lands first, then goes where it was told, with no break on the way", () => {
+    for (const [from, to, next] of [[floor, top, floor], [top, floor, top], [floor, top, { ...top, x: 1.3 }], [floor, top, top]]) {
+      const r = route(room, from, to);
+      const j = r.jumps![0];
+      const now = start(r, j) + r.segMs[j] * 0.5;
+      const n = afterLeap(room, r, walkAt(r, now).seg, next);
+      expect(walkAt(n, now)).toMatchObject({ x: walkAt(r, now).x, y: walkAt(r, now).y, z: walkAt(r, now).z, air: true });
+      expect(walkAt(n, start(r, j + 1) + 100)).toMatchObject({ x: r.pts[j + 1][0], y: r.pts[j + 1][1], z: r.pts[j + 1][2] });
+      const total = start(n, n.segMs.length);
+      let p = walkAt(n, now);
+      for (let t = now; t <= total; t += 16) {
+        const q = walkAt(n, t);
+        expect(Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z)).toBeLessThan(0.08);
+        p = q;
+      }
+      expect(p.x).toBeCloseTo(next.x, 1);
+      expect(p.y).toBeCloseTo(next.y, 1);
+      expect(p.z).toBeCloseTo((next as { z?: number }).z ?? 0, 1);
+    }
+  });
+
+  it("a new order while it gets ready or lands: the leap is finished all the same", () => {
+    const r = route(room, floor, top);
     const j = r.jumps![0];
-    expect([r.pts[j], r.pts[j + 1]]).toEqual([[1, 1.9, 0.52], [1, 1, 0]]);
-    expect(walkAt(r, start(r, j) + r.segMs[j] * 0.2).z).toBeGreaterThan(0.52);
-    expect(r.pts.at(-1)).toEqual([3, 1, 0]);
+    for (const seg of [j - 1, j + 1]) {
+      expect(landing(r, seg)).toMatchObject({ x: 1, y: 1.9, z: 0.52, climb: 0 });
+      const n = afterLeap(room, r, seg, floor);
+      expect(n.segMs.slice(0, j + 2)).toEqual(r.segMs.slice(0, j + 2));
+      expect(n.jumps).toHaveLength(2);
+      expect(n.pts.at(-1)).toEqual([3, 1, 0]);
+    }
   });
 
-  it("without `jump` the ladder stays as it was: no leap, eased from end to end", () => {
+  it("without `jump` the ladder stays exactly as it was", () => {
     const ladder = { ...room, climbs: [{ name: "Sillón", path: room.climbs[0].path }] };
     const r = route(ladder, floor, top);
-    expect(r.jumps).toBeUndefined();
+    expect(Object.keys(r).sort()).toEqual(["pts", "segMs"]);
     expect(r.segMs.at(-1)).toBeCloseTo((Math.hypot(0.9, 0.52) / CLIMB_SPEED) * 1000);
     const total = start(r, r.segMs.length);
-    expect(walkAt(r, total / 2)).toMatchObject({ air: false });
+    expect(walkAt(r, total / 2)).toMatchObject({ air: false, pitch: 0 });
+    expect(walkAt(r, total / 2).leap).toBeUndefined();
     expect(walkAt(r, total).z).toBeCloseTo(0.52);
+    expect(walkAt(r, total).pitch).toBeCloseTo(Math.atan2(0.52, 0.9) * 0.7);
   });
 });

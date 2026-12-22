@@ -72,25 +72,6 @@ describe("resident clips", () => {
     expect(m.b.position.x).toBeCloseTo(X.walk);
   });
 
-  it("leaping, its legs hold still in the middle of a step, then walk on", () => {
-    const root = new Group();
-    const b = new Object3D();
-    b.name = "b";
-    root.add(b);
-    const p = new ClipPlayer(root, [new AnimationClip("walk", 1, [new VectorKeyframeTrack("b.position", [0, 1], [0, 0, 0, 1, 0, 0])])]);
-    p.setState("walk");
-    run(p, 0, 330);
-    p.setStill(true);
-    p.tick(363, true);
-    const x = b.position.x;
-    run(p, 396, 700);
-    expect(b.position.x).toBeCloseTo(x);
-    expect(p.busy).toBe(true); // it is still on its way
-    p.setStill(false);
-    run(p, 733, 800);
-    expect(b.position.x).not.toBeCloseTo(x);
-  });
-
   it("without motion it holds the pose of its state and asks for nothing more", () => {
     const m = model();
     const p = new ClipPlayer(m.root, m.clips);
@@ -173,5 +154,149 @@ describe("resident clips: orders from the panel", () => {
     expect(p.tick(0, false)).toBe(true);
     expect(p.acting).toBe(false);
     expect(m.b.position.x).toBeCloseTo(X.sit);
+  });
+});
+
+describe("leaping (jump_up, jump_down)", () => {
+  // the leap clips move the bone from 100 (up) or 200 (down) by one unit per second, so the pose tells the time in the clip
+  const ramp = (name: string, x: number) => new AnimationClip(name, 1.2, [new VectorKeyframeTrack("b.position", [0, 1.2], [x, 0, 0, x + 1.2, 0, 0])]);
+  const leaper = (names: string[]) => {
+    const m = model(["walk", "idle", "sit", "lie_down", "sleep"]);
+    if (names.includes("jump_up")) m.clips.push(ramp("jump_up", 100));
+    if (names.includes("jump_down")) m.clips.push(ramp("jump_down", 200));
+    return { ...m, p: new ClipPlayer(m.root, m.clips, () => 0.5) };
+  };
+  const walking = (names: string[]) => {
+    const m = leaper(names);
+    m.p.setState("walk");
+    run(m.p, 0, 500);
+    return m;
+  };
+  /** plays the leap from fraction `a` to `b` in `ms`, from time `t0`; returns the last time */
+  const leap = (p: ClipPlayer, up: boolean, a: number, b: number, ms: number, t0: number) => {
+    let t = t0;
+    for (; t <= t0 + ms; t += 33) {
+      p.setLeap({ k: a + ((b - a) * (t - t0)) / ms, up });
+      p.tick(t, true);
+    }
+    return t;
+  };
+
+  it("shows the clip of its direction at the fraction the card says, whatever each part takes", () => {
+    for (const [up, x] of [[true, 100], [false, 200]] as const) {
+      const { p, b } = walking(["jump_up", "jump_down"]);
+      expect(p.leapClip(up)).toBe(up ? "jump_up" : "jump_down");
+      let t = leap(p, up, 0, 0.3, 360, 533);
+      p.setLeap({ k: 0.3, up });
+      p.tick(t, true);
+      expect(b.position.x).toBeCloseTo(x + 0.36, 2);
+      t = leap(p, up, 0.3, 0.7, 900, t + 33);
+      p.setLeap({ k: 0.7, up });
+      p.tick(t, true);
+      expect(b.position.x).toBeCloseTo(x + 0.84, 2);
+      expect(p.busy).toBe(true);
+    }
+  });
+
+  it("goes back to walking, or to its still pose, once it has landed", () => {
+    for (const state of ["walk", "rest"] as const) {
+      const { p, b } = walking(["jump_up", "jump_down"]);
+      const t = leap(p, true, 0, 1, 1265, 533);
+      p.setLeap(undefined);
+      p.setState(state);
+      run(p, t, t + 600);
+      expect(b.position.x).toBeCloseTo(state === "walk" ? X.walk : X.idle);
+    }
+  });
+
+  it("without the clip of that direction it stands in its still pose, and says so", () => {
+    const { p, b } = walking(["jump_up"]);
+    expect(p.leapClip(true)).toBe("jump_up");
+    expect(p.leapClip(false)).toBeUndefined();
+    leap(p, false, 0, 0.6, 700, 533);
+    expect(b.position.x).toBeCloseTo(X.idle);
+  });
+
+  it("seeking (video mode), back or far ahead, shows the exact pose at once", () => {
+    const { p, b } = walking(["jump_up", "jump_down"]);
+    const t = leap(p, true, 0, 1, 1265, 533);
+    p.setLeap({ k: 0.25, up: true });
+    p.tick(t - 900, true);
+    expect(b.position.x).toBeCloseTo(100.3, 4);
+    p.setLeap({ k: 0.9, up: true });
+    p.tick(t + 60_000, true);
+    expect(b.position.x).toBeCloseTo(101.08, 4);
+    p.setLeap(undefined); // back to before the leap: walking, not half a leap
+    p.setState("walk");
+    p.tick(400, true);
+    expect(b.position.x).toBeCloseTo(X.walk);
+  });
+
+  it("asleep, it says how long getting up takes; the leap never plays the lying pose", () => {
+    const { p, b } = leaper(["jump_down"]);
+    expect(p.riseMs).toBe(0);
+    p.setState("sleep");
+    run(p, 0, 4000);
+    expect(p.riseMs).toBeCloseTo(1400);
+    p.setState("walk");
+    leap(p, false, 0.3, 0.7, 500, 4033);
+    expect(b.position.x).toBeGreaterThan(200);
+  });
+
+  it("without motion there is no leap: the still pose of its state", () => {
+    const { p, b } = leaper(["jump_up"]);
+    p.setState("rest");
+    p.setLeap({ k: 0.5, up: true });
+    p.tick(0, false);
+    expect(b.position.x).toBeCloseTo(X.idle);
+  });
+});
+
+describe("getting up", () => {
+  // lie_down moves the bone from 0 (standing) to 1.4 (lying), sleep stays at 1.4 and idle at 0: the pose tells the frame
+  const track = (name: string, secs: number, a: number, b: number) => new AnimationClip(name, secs, [new VectorKeyframeTrack("b.position", [0, secs], [a, 0, 0, b, 0, 0])]);
+  const lier = () => {
+    const root = new Group();
+    const b = new Object3D();
+    b.name = "b";
+    root.add(b);
+    return { b, p: new ClipPlayer(root, [track("idle", 1, 0, 0), track("walk", 1, 0, 0), track("sit", 1, 0, 0), track("sleep", 4, 1.4, 1.4), track("lie_down", 1.4, 0, 1.4)], () => 0.5) };
+  };
+
+  it("always plays lie_down backwards, whatever it is told to do next", () => {
+    for (const next of ["walk", "rest", "sit", "perform"] as const) {
+      const { p, b } = lier();
+      p.setState("sleep");
+      run(p, 0, 3000);
+      expect(b.position.x).toBeCloseTo(1.4);
+      expect(p.riseMs).toBeCloseTo(1400);
+      p.setState(next === "walk" ? "walk" : "rest");
+      if (next === "sit") p.setSitting(true);
+      if (next === "perform") p.perform("sit");
+      run(p, 3033, 3033 + 700);
+      expect(b.position.x).toBeGreaterThan(0.6);
+      expect(b.position.x).toBeLessThan(0.8);
+      expect(p.riseMs).toBeGreaterThan(600); // what is left of it
+      expect(p.riseMs).toBeLessThan(800);
+      run(p, 3766, 5200);
+      expect(b.position.x).toBeCloseTo(0);
+      expect(p.riseMs).toBe(0);
+    }
+  });
+
+  it("told to get up while it is still lying down, it goes back from where it is", () => {
+    const { p, b } = lier();
+    p.setState("sleep");
+    run(p, 0, 594);
+    const x = b.position.x;
+    expect(x).toBeGreaterThan(0.4);
+    expect(p.riseMs).toBeCloseTo(x * 1000, -1);
+    p.setState("walk");
+    p.tick(627, true);
+    expect(Math.abs(b.position.x - x)).toBeLessThan(0.07);
+    p.tick(660, true);
+    expect(b.position.x).toBeLessThan(x);
+    run(p, 693, 1300);
+    expect(p.riseMs).toBe(0);
   });
 });

@@ -9,16 +9,26 @@
  * The resident's panel also gives orders: `perform` plays one clip now (once it is up), `setSitting` makes it
  * rest sitting (the still pose is the first frame of `sit`, and its only fidget is `sit` itself), and `acting`
  * stays true until an order, lying down or getting up has finished.
+ *
+ * Two more clips, `jump_up` and `jump_down` (each optional), are its leap onto a sofa and back down: in place, facing
+ * as in `walk`, 0–0.3 of the clip getting ready, 0.3–0.7 in the air, 0.7–1 landing, first and last frame as `idle`.
+ * The card moves it along the arc and shows the frame of each moment (`setLeap`); without the clip it stands still
+ * in it and the card poses the whole model instead (leap.ts).
  */
+import type { LeapAt } from "./leap";
 import { AnimationMixer, LoopOnce, LoopRepeat, type AnimationAction, type AnimationClip, type Object3D } from "three";
 
 export type ClipState = "rest" | "walk" | "sleep";
 
-export const CLIP_NAMES = ["walk", "idle", "wag", "laugh", "yawn", "look", "cuddle", "hop", "sit", "lie_down", "sleep"] as const;
+export const CLIP_NAMES = ["walk", "idle", "wag", "laugh", "yawn", "look", "cuddle", "hop", "sit", "lie_down", "sleep", "jump_up", "jump_down"] as const;
 
 /** Tripo's quadruped walk steps slowly for a puppy crossing the room at the residents' pace: played this much faster. */
 export const WALK_TIME_SCALE = 2.2;
 const FADE = 0.25;
+/** Into a leap: it is crouching by then. */
+const LEAP_FADE = 0.12;
+/** Time running back, or further ahead than this (ms), is a seek (the video mode), not a slow frame. */
+const SEEK_MS = 1000;
 
 /** The short things it does at rest, and how often each comes up. */
 const FIDGETS: { clip: string; weight: number; loops: number; holdMs?: [number, number] }[] = [
@@ -58,6 +68,7 @@ type Phase =
   | { kind: "hold"; clip: string } // a still pose (paused at its first frame)
   | { kind: "play"; clip: string; until: number; then: "hold"; ordered?: boolean } // a fidget, a breath or an order
   | { kind: "walk" }
+  | { kind: "leap"; clip: string } // a frame of the leap, given by the card
   | { kind: "lying"; until: number } // lie_down forwards
   | { kind: "rising"; until: number }; // lie_down backwards
 
@@ -72,7 +83,8 @@ export class ClipPlayer {
   /** an order waiting to start (it starts once the resident is up and not walking) */
   private pending?: { clip: string; loops: number; ms?: number };
   private sitting = false;
-  private legsStill = false;
+  private leap?: LeapAt;
+  private seeked = false;
 
   constructor(
     root: Object3D,
@@ -92,9 +104,31 @@ export class ClipPlayer {
     this.target = state;
   }
 
-  /** Walking, its legs hold still (true) while it leaps, then go on (false). */
-  setStill(on: boolean) {
-    this.legsStill = on;
+  /** Leaping: how far along it is; undefined when it is not. */
+  setLeap(at: LeapAt | undefined) {
+    this.leap = at;
+  }
+
+  /** The model's own clip for a leap up or down. */
+  leapClip(up: boolean): string | undefined {
+    const name = up ? "jump_up" : "jump_down";
+    return this.has(name) ? name : undefined;
+  }
+
+  /** How long it takes to get up (ms) if it is lying down now (what is left of it when it already is). */
+  get riseMs(): number {
+    const p = this.phase;
+    if (p?.kind === "rising") return Math.max(0, p.until - (this.lastNow ?? 0));
+    const a = this.actions.get("lie_down");
+    if (!a || !this.lying) return 0;
+    return (p?.kind === "lying" ? a.time : a.getClip().duration) * 1000;
+  }
+
+  /** Lying down or asleep, and able to get up. */
+  private get lying(): boolean {
+    const p = this.phase;
+    const clip = (c: string) => c === "sleep" || c === "lie_down";
+    return !!p && this.has("lie_down") && (p.kind === "lying" || ((p.kind === "hold" || p.kind === "play") && clip(p.clip)));
   }
 
   /**
@@ -112,7 +146,8 @@ export class ClipPlayer {
   setSitting(on: boolean) {
     if (this.sitting === on) return;
     this.sitting = on;
-    if (this.phase?.kind === "hold" && this.target === "rest") this.phase = undefined; // the new still pose on the next tick
+    // the new still pose on the next tick (lying down, it gets up first)
+    if (this.phase?.kind === "hold" && this.target === "rest" && !this.lying) this.phase = undefined;
   }
 
   /** An order, lying down or getting up is under way (the panel waits for it before the next step). */
@@ -124,7 +159,7 @@ export class ClipPlayer {
   /** Busy: a clip is running (frames wanted until it ends). */
   get busy(): boolean {
     const k = this.phase?.kind;
-    return k === "walk" || k === "play" || k === "lying" || k === "rising" || (this.lastNow ?? 0) < this.fadeEnd || (!!this.pending && this.target === "rest");
+    return k === "walk" || k === "leap" || k === "play" || k === "lying" || k === "rising" || (this.lastNow ?? 0) < this.fadeEnd || (!!this.pending && this.target === "rest");
   }
 
   private fadeEnd = 0; // ms: a crossfade runs until then (frames wanted even towards a still pose)
@@ -144,7 +179,9 @@ export class ClipPlayer {
     a.setLoop(o.loop ? LoopRepeat : LoopOnce, Infinity);
     a.clampWhenFinished = true;
     a.timeScale = (o.reverse ? -1 : 1) * (o.timeScale ?? 1);
-    a.time = o.reverse ? clipLen : a === this.current ? a.time : 0;
+    // backwards from where it is, when it had not finished
+    const from = a === this.current && o.reverse && a.time > 0 ? a.time : clipLen;
+    a.time = o.reverse ? from : a === this.current ? a.time : 0;
     a.paused = !!o.paused;
     a.setEffectiveWeight(1);
     a.play();
@@ -155,7 +192,7 @@ export class ClipPlayer {
       else this.current.stop();
     }
     this.current = a;
-    return (clipLen / Math.abs(a.timeScale || 1)) * 1000;
+    return ((o.reverse ? from : clipLen) / Math.abs(a.timeScale || 1)) * 1000;
   }
 
   /** The still pose of the target state (first frame of idle / sleep). */
@@ -177,12 +214,12 @@ export class ClipPlayer {
    */
   tick(now: number, motion: boolean): boolean {
     const dt = this.lastNow === undefined ? 0 : Math.min(0.1, Math.max(0, (now - this.lastNow) / 1000));
+    this.seeked = this.lastNow !== undefined && (now < this.lastNow || now - this.lastNow > SEEK_MS);
     this.lastNow = now;
     if (!motion) return this.still();
     this.changed = false;
     this.step(now);
     if (!this.busy && !this.changed) return false;
-    if (this.phase?.kind === "walk" && this.current) this.current.timeScale = this.legsStill ? 0 : WALK_TIME_SCALE;
     this.mixer.update(dt);
     return true;
   }
@@ -201,8 +238,35 @@ export class ClipPlayer {
     return true;
   }
 
+  /** Only `a` plays, at full weight (no fade left from before). */
+  private alone(a: AnimationAction | undefined) {
+    for (const o of this.actions.values()) if (o !== a) o.stop();
+    if (!a) this.current = undefined;
+    else a.stopFading().setEffectiveWeight(1);
+  }
+
+  /** The frame of the leap it is at: of its own clip, or standing still when it has none for that way. */
+  private leaping(at: LeapAt) {
+    const own = this.leapClip(at.up);
+    const clip = own ?? (this.has("idle") ? "idle" : "walk");
+    if (!this.has(clip)) return;
+    if (this.phase?.kind !== "leap" || this.phase.clip !== clip) {
+      this.switchTo(clip, { paused: true, fade: this.seeked ? 0 : LEAP_FADE });
+      this.phase = { kind: "leap", clip };
+    }
+    const a = this.actions.get(clip)!;
+    if (this.seeked) this.alone(a);
+    a.paused = true;
+    if (own) a.time = at.k * a.getClip().duration;
+  }
+
   private step(now: number) {
     this.stillKey = undefined;
+    if (this.leap) return this.leaping(this.leap);
+    // out of a leap: straight to what comes next when the time jumped, else fading into it
+    const cut = this.phase?.kind === "leap" && this.seeked;
+    if (this.phase?.kind === "leap") this.phase = undefined;
+    if (cut) this.alone(undefined);
     const p = this.phase;
     const lyingClip = (c: string) => c === "sleep" || c === "lie_down";
     const asleep = !!p && ((p.kind === "hold" && lyingClip(p.clip)) || p.kind === "lying" || (p.kind === "play" && p.clip === "sleep"));

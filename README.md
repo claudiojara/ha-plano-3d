@@ -1480,6 +1480,13 @@ aligerarlo antes de subirlo: ~20 mil triángulos y textura de 1024 px bastan par
 Tripo de 125 mil caras pasa de 3,3 MB a ~0,5 MB con `gltf-transform weld`, `simplify --ratio 0.12`, `resize --width
 1024 --height 1024` y `webp`).
 
+Dos clips más, opcionales, son para los lugares en alto con `jump: true`: `jump_up` (subir) y `jump_down` (bajar). Van en
+el lugar, sin loop, mirando igual que `walk`, y su primer y último cuadro son la pose de `idle`. Los tiempos son
+fracciones fijas del clip: 0–0,30 preparación (se agacha), 0,30–0,70 en el aire y 0,70–1 caída. La tarjeta solo mueve
+el cuerpo hacia adelante y por el arco de la gravedad durante el tramo en el aire, y ajusta cada parte a su duración
+(360 ms, lo que pida la altura y 360 ms). Sin esos clips, el modelo completo se agacha, se inclina y amortigua la caída; el
+de cajitas además estira las patas.
+
 **Su panel** (tocar al habitante en la sala, también junto a otra cosa que se toca, como el árbol: gana lo que se ve bajo el dedo; con teclado, el botón oculto «Acciones de Nube» después del texto para
 lectores de pantalla). Tiene tres partes:
 
@@ -1487,7 +1494,8 @@ lectores de pantalla). Tiene tres partes:
   hay, los objetivos de las vistas con nombre («Living», «Comedor»…). Al final van las zonas de `presence`. Un lugar a
   menos de 60 cm de otro anterior no se repite. Con `room.climbs`, también los lugares en alto («Sillón»): sube por su
   escalera (más lento, la nariz hacia arriba) y, para ir a otro lado, baja por ella primero. Con `jump: true` no hay
-  escalera: se agacha un instante y sube (y baja) de un salto. Arriba puede acostarse,
+  escalera: se gira hacia el sillón, se agacha, y sube (y baja) de un salto; una orden nueva a mitad del salto espera
+  a que caiga. Arriba puede acostarse,
   dar saltitos, regalonear…
 - **Acciones**: pasear (tres puntos libres de la sala y de vuelta), dar vueltas (dos, en el lugar), sentarse,
   acostarse, levantarse, subirse y bajarse (con `room.climbs`: al primer lugar en alto y al pie de su escalera),

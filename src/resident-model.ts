@@ -3,10 +3,12 @@
  * and every resident using it) and, until it arrives or if it never does, the built-in look of `model` stands in.
  * It is scaled to `size` (its longest side), stood on the floor and turned to face where the resident heads.
  * A still model (no animations) hops a little while walking; one with animations (resident-clips.ts) walks,
- * fidgets at rest and lies down to sleep with them. Nothing in it is pickable.
+ * fidgets at rest and lies down to sleep with them. A leap onto a sofa is its own clip when it brings one; else the
+ * whole model crouches, pitches and gives way on landing (leap.ts). Nothing in it is pickable.
  */
 import { Box3, Group, Vector3, type AnimationClip, type Mesh, type Object3D } from "three";
 import { buildPet, type PetModel3D, type PetPoseIn } from "./live-events";
+import { leapPose, leapRoot } from "./leap";
 import { ClipPlayer, hasResidentClips, type ClipState } from "./resident-clips";
 import { GLB_SIZE, type Resident } from "./residents";
 import { ModelCache } from "./sleigh-model";
@@ -28,6 +30,8 @@ export interface ResidentModel3D extends PetModel3D {
   perform?(clip: string, o?: { loops?: number; ms?: number }): boolean;
   /** rest sitting or standing */
   setSitting?(on: boolean): void;
+  /** how long it takes to get up (ms) if it is lying down now */
+  readonly riseMs?: number;
   /** an order, lying down or getting up is under way */
   readonly acting?: boolean;
   /** the clips its own model brings (empty until it loads, and for the built-in looks) */
@@ -81,15 +85,21 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
     last = { p, t };
     if (!own) return fallback?.place(p, t);
     player?.setState(stateOf(p));
-    player?.setStill(!!p.still);
-    const hop = p.state === "walk" && !p.still && !player?.has("walk") ? hopHeight(size, p.gait) : 0;
-    own.position.set(...world(p.x, p.y, 0.012 + (p.z ?? 0) + hop));
+    player?.setLeap(p.leap);
+    const hop = p.state === "walk" && !p.leap && !player?.has("walk") ? hopHeight(size, p.gait) * (p.stride ?? 1) : 0;
+    // without a clip for this leap: a softer one, of the whole model
+    const l = p.leap && !player?.leapClip(p.leap.up) ? leapPose(p.leap) : undefined;
+    const bend = l ? (l.bendFront + l.bendBack) / 2 : 0;
+    const pitch = l ? l.pitch * 0.8 + (l.bendBack - l.bendFront) * 0.12 : (p.pitch ?? 0);
+    const about = l ? leapRoot(pitch, size * 0.3 * (1 - 2 * l.hind)) : { forward: 0, lift: 0 };
+    own.scale.y = 1 - 0.2 * bend;
+    own.position.set(...world(p.x + Math.cos(p.heading) * about.forward, p.y + Math.sin(p.heading) * about.forward, 0.012 + (p.z ?? 0) + hop + about.lift));
     // room heading (x/y plane) -> rotation about world y; the model faces +z (glTF's front, like the built-in
     // pets and Tripo's models), turned by the resident's own `turn` when it does not; then the nose up the
     // ladder (about its own x: yaw first, YXZ)
     own.rotation.order = "YXZ";
     own.rotation.y = Math.atan2(Math.cos(p.heading), Math.sin(p.heading));
-    own.rotation.x = -(p.pitch ?? 0);
+    own.rotation.x = -pitch;
   };
 
   const url = r.glb;
@@ -152,6 +162,9 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
     setSitting: (on) => {
       sitting = on;
       player?.setSitting(on);
+    },
+    get riseMs() {
+      return player?.riseMs ?? 0;
     },
     get acting() {
       return player?.acting ?? false;
