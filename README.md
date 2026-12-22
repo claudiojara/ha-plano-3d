@@ -1449,6 +1449,12 @@ en cuando un gesto corto, ver abajo). Sin movimiento (Modo ahorro, movimiento re
 nuevo sitio y quedan quietas. Con habitantes, el Modo vivo no hace entrar mascotas (serían dos
 gatos). Un lector de pantalla oye «Nube duerme · Rocco mira la TV».
 
+Varios habitantes no se atraviesan. Cada uno conoce el camino de los demás y elige el primero que llega sin tocar a
+nadie: directo, rodeando al que está quieto o esperando un momento. Si el lugar está ocupado, queda al lado. En un
+sillón al que se sube de un salto (`jump: true`) usan partes paralelas del mismo asiento, sin configurar nada: se
+deducen de sus cajas (`furniture`), lejos de los brazos y del borde. Si arriba no cabe otro, el que está se baja. Cuando no
+hay ningún paso libre, la orden se cumple igual, por donde menos se tocan. Un habitante solo camina como siempre.
+
 ```yaml
 residents: true               # las mascotas de live.pets (o el gato y el perro por defecto) viven en la sala
 residents:                    # o una lista propia (máx. 4)

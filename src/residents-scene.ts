@@ -8,12 +8,15 @@
  * Each resident has an invisible hit sphere that follows it (pick id `resident:<id>`, opens its panel), and takes
  * orders from that panel (`command`): walk somewhere, turn round in place, play a clip, sit. The promise each
  * order returns settles when the resident has finished it, so a program runs its steps one after the other.
+ *
+ * Several residents keep out of each other's way (resident-company.ts); one on its own just goes.
  */
 import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from "three";
 import type { PetPoseIn } from "./live-events";
 import type { PickResident } from "./picking";
 import type { ResidentCommand } from "./resident-actions";
 import { buildResidentPet, type ResidentModel3D } from "./resident-model";
+import { asideSpot, isFull, meets, plan, settleSpot, trackOf, type Track } from "./resident-company";
 import type { Resident, Route, Spot } from "./residents";
 import { afterLeap, GLB_SIZE, landing, route, walkAt } from "./residents";
 import type { RoomSpec } from "./room";
@@ -23,6 +26,8 @@ interface Walk extends Route {
   start: number;
   ms: number;
   to: Spot;
+  /** in company: it stays as it is until then, for somebody else to pass (ms) */
+  leave?: number;
   /** it was resting when it set out */
   rested: boolean;
   /** turn round this many times once there */
@@ -104,7 +109,7 @@ export class ResidentsLayer {
     residents.forEach((r, i) => {
       if (this.rigs.has(r.id)) return;
       const pet = buildResidentPet(r, this.world, () => this.onChange());
-      const at = spots[i];
+      const at = settleSpot(this.room, sizeOf(r), spots[i], this.tracks());
       // a finger's target round the body; the head and the tail are picked by the model itself (picking.ts)
       const radius = Math.max(0.2, sizeOf(r) * 0.55);
       const hit = new Mesh(new SphereGeometry(radius, 12, 8), new MeshBasicMaterial({ visible: false }));
@@ -148,7 +153,7 @@ export class ResidentsLayer {
   command(id: string, cmd: ResidentCommand, animate: boolean, now: number): Promise<void> {
     const rig = this.rigs.get(id);
     if (!rig) return Promise.resolve();
-    if ("go" in cmd) this.go(id, cmd.go, animate, now);
+    if ("go" in cmd) this.go(id, cmd.go, animate, now, true);
     else if ("spin" in cmd) {
       if (animate && this.motion) {
         const w = rig.walk;
@@ -162,6 +167,7 @@ export class ResidentsLayer {
           rig.walk = undefined;
           this.spin(rig, cmd.spin, now);
         }
+        this.giveWay(id, now);
       }
     } else if ("perform" in cmd) rig.pet.perform?.(cmd.perform, { loops: cmd.loops, ms: cmd.ms });
     else rig.pet.setSitting?.(cmd.sit);
@@ -188,12 +194,26 @@ export class ResidentsLayer {
     for (const res of w) res();
   }
 
-  /** Sends a resident to `to`: walking there (`animate`) or straight away. Returns true if anything changed. */
-  go(id: string, to: Spot, animate: boolean, now: number): boolean {
+  /** Where the others will be at every moment. */
+  private tracks(but?: string): Track[] {
+    return [...this.rigs].filter(([id]) => id !== but).map(([, rig]) => this.trackOf(rig));
+  }
+
+  private trackOf(rig: Rig): Track {
+    const w = rig.walk;
+    return trackOf(sizeOf(rig.r), rig.at, w && { way: w, start: w.start, to: w.to });
+  }
+
+  /**
+   * Sends a resident to `to`: walking there (`animate`) or straight away; in company, beside whoever is there already.
+   * `ordered`: from its panel (a full place up high is made room in). Returns true if anything changed.
+   */
+  go(id: string, to: Spot, animate: boolean, now: number, ordered = false): boolean {
     const rig = this.rigs.get(id);
     if (!rig) return false;
     const target = rig.walk?.to ?? rig.at;
     if (target.x === to.x && target.y === to.y && target.pose === to.pose && target.heading === to.heading && target.climb === to.climb && (target.z ?? 0) === (to.z ?? 0)) return false;
+    if (this.rigs.size > 1) return this.goInCompany(id, rig, to, animate, now, ordered);
     const w = rig.walk;
     const p = w && walkAt(w, now - w.start);
     if (animate && w && p?.leap) {
@@ -215,6 +235,85 @@ export class ResidentsLayer {
     return true;
   }
 
+  private goInCompany(id: string, rig: Rig, to: Spot, animate: boolean, now: number, ordered: boolean): boolean {
+    // still waiting for its turn: it has not left yet
+    if (rig.walk?.rested && now <= (rig.walk.leave ?? 0)) rig.walk = undefined;
+    const size = sizeOf(rig.r);
+    const from = this.spotOf(rig, now);
+    const leaps = animate && !!this.leapOf(rig, now);
+    const here = (s: Spot) => !leaps && Math.hypot(s.x - from.x, s.y - from.y, (s.z ?? 0) - (from.z ?? 0)) < 0.05 && s.climb === from.climb;
+    const appear = (s: Spot) => {
+      rig.walk = rig.spin = undefined;
+      rig.at = s;
+      this.put(rig, { ...s, state: s.pose, gait: 0 });
+      this.giveWay(id, now);
+      return true;
+    };
+    if (here(to)) return appear(to);
+    if (ordered && isFull(this.room, size, from, to, this.tracks(id)))
+      for (const [other, o] of this.rigs) {
+        // whoever is up there steps aside
+        const end = o.walk?.to ?? o.at;
+        if (other === id || end.climb !== to.climb) continue;
+        this.go(other, asideSpot(this.room, sizeOf(o.r), size, to, this.tracks(other)), animate, now);
+      }
+    if (!animate) return appear(settleSpot(this.room, size, to, this.tracks(id)));
+    const was = [rig.walk, rig.at] as const;
+    if (!this.setOut(id, rig, to, now)) return appear({ ...rig.at, heading: to.heading, pose: to.pose });
+    this.giveWay(id, now);
+    const touches = () => meets(this.trackOf(rig), this.tracks(id), now);
+    const before = touches();
+    if (before) {
+      // now that the others have made way, there may be a better one
+      const first = [rig.walk, rig.at] as const;
+      [rig.walk, rig.at] = was;
+      if (!this.setOut(id, rig, to, now) || touches() >= before) [rig.walk, rig.at] = first;
+    }
+    return true;
+  }
+
+  /** The leap it is in the middle of, if any. */
+  private leapOf(rig: Rig, now: number) {
+    const w = rig.walk;
+    const p = w && now >= w.start ? walkAt(w, now - w.start) : undefined;
+    return w && p?.leap ? { way: w as Route, seg: p.seg, start: w.start } : undefined;
+  }
+
+  /** Plans its way to `to` and sets out; false when that turns out to be where it already rests. */
+  private setOut(id: string, rig: Rig, to: Spot, now: number): boolean {
+    const w = rig.walk;
+    const leaping = this.leapOf(rig, now);
+    const from = this.spotOf(rig, now);
+    const p = plan({ room: this.room, size: sizeOf(rig.r), from, to, now, rise: rig.pet.riseMs ?? 0, others: this.tracks(id), leaping });
+    rig.spin = undefined;
+    if (!leaping && Math.hypot(p.to.x - from.x, p.to.y - from.y) < 0.05 && p.to.climb === from.climb) {
+      rig.walk = undefined;
+      rig.at = from;
+      return false;
+    }
+    if (w && !leaping) rig.at = from; // it stands there until it goes on
+    rig.walk = { ...this.timed(p.way), start: p.start, leave: p.leave, to: p.to, rested: leaping ? w!.rested : !w };
+    return true;
+  }
+
+  /** After a change to `id`: whoever is on its way and would now get into somebody looks for another way there. */
+  private giveWay(id: string, now: number) {
+    for (const [other, rig] of this.rigs) {
+      const w = rig.walk;
+      if (other === id || !w) continue;
+      const others = this.tracks(other);
+      const before = meets(this.trackOf(rig), others, now);
+      if (!before) continue;
+      const at = rig.at;
+      if (w.rested && now <= (w.leave ?? 0)) rig.walk = undefined;
+      if (!this.setOut(other, rig, w.to, now)) {
+        rig.at = { ...rig.at, heading: w.to.heading, pose: w.to.pose };
+        this.put(rig, { ...rig.at, state: rig.at.pose, gait: 0 });
+      } else if (meets(this.trackOf(rig), others, now) >= before) [rig.walk, rig.at] = [w, at];
+      else if (w.spin) rig.walk!.spin = w.spin;
+    }
+  }
+
   /** The way it faces on its way: still as it was while it gets up. */
   private headingOf(rig: Rig, way: number | undefined, now: number): number {
     return now < rig.walk!.start || way === undefined ? rig.at.heading : way;
@@ -233,7 +332,10 @@ export class ResidentsLayer {
   private poseOf(rig: Rig, now: number): PetPoseIn {
     const w = rig.walk!;
     const ms = now - w.start;
+    // in company it may have to wait first: as it was, or standing where it stopped
+    if (now < (w.leave ?? 0)) return { ...rig.at, state: w.rested ? rig.at.pose : "sit", gait: 0, ...(w.rested ? {} : { sitting: 0 }) };
     const p = walkAt(w, ms);
+    if (p.waiting) return { x: p.x, y: p.y, z: p.z, heading: p.heading ?? rig.at.heading, state: "sit", sitting: 0, gait: 0 };
     const pose: PetPoseIn = { x: p.x, y: p.y, z: p.z, heading: this.headingOf(rig, p.heading, now), pitch: p.pitch, state: "walk", gait: (ms / 1000) * 9 };
     if (!w.jumps) return pose;
     const near = (d: number) => 1 - smooth(Math.min(1, Math.max(0, d / SIT_MS)));

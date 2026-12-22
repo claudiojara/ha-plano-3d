@@ -95,6 +95,7 @@ import { sampleFade, startFade, type Fade } from "./light-fade";
 import { TILE_DEFAULTS, type Box, type Finish, type Opening, type RoomSpec } from "./room";
 import { isFaint, type PresenceSensor, type ZoneStatus } from "./presence";
 import { gameBoxes, gameLabels } from "./shelf";
+import { wallBoxes, wallStubs } from "./wall-stubs";
 import type { LightConfig, LightKind, RoomPosition } from "./types";
 import { LONG_PRESS_MS } from "./menu-config";
 import { classifyDrag } from "./gestures";
@@ -3315,10 +3316,10 @@ export class SalonScene {
     }
 
     // walls with openings (north/south run along x, east/west along y)
-    this.addWall("north", this.room.walls.north, this.L, (u, v) => this.w(u, -T / 2, v), "x", new Vector3(0, 0, -1), -this.D / 2);
-    this.addWall("south", this.room.walls.south, this.L, (u, v) => this.w(u, this.D + T / 2, v), "x", new Vector3(0, 0, 1), this.D / 2);
-    this.addWall("east", this.room.walls.east, this.D, (u, v) => this.w(this.L + T / 2, u, v), "y", new Vector3(1, 0, 0), this.L / 2);
-    this.addWall("west", this.room.walls.west, this.D, (u, v) => this.w(-T / 2, u, v), "y", new Vector3(-1, 0, 0), -this.L / 2);
+    this.addWall("north", this.room.walls.north, (u, v) => this.w(u, -T / 2, v), "x", new Vector3(0, 0, -1), -this.D / 2);
+    this.addWall("south", this.room.walls.south, (u, v) => this.w(u, this.D + T / 2, v), "x", new Vector3(0, 0, 1), this.D / 2);
+    this.addWall("east", this.room.walls.east, (u, v) => this.w(this.L + T / 2, u, v), "y", new Vector3(1, 0, 0), this.L / 2);
+    this.addWall("west", this.room.walls.west, (u, v) => this.w(-T / 2, u, v), "y", new Vector3(-1, 0, 0), -this.L / 2);
     // pieces hung on a wall fade and hide with it
     for (const { wall, meshes } of this.wallPieces) {
       const rig = this.walls.find((r) => r.name === wall);
@@ -3344,33 +3345,14 @@ export class SalonScene {
       roughness: 0.95,
     });
     const cut = this.room.cutHeight ?? 0.16;
-    // stubs stand proud of the wall face (P) so they never share a plane with it (z-fighting)
-    const P = 0.006;
-    // each side: its run along the wall (u) and its box across it; doors and passages leave a gap in the stub, and a
-    // door fills its gap with a stub of its own colour (seen from outside, the door stays where it is)
-    const sides: [WallName, number, number, (u0: number, u1: number, z0: number, z1: number) => BufferGeometry][] = [
-      ["north", -T, this.L + T, (u0, u1, z0, z1) => boxGeo([u0, u1, -T, P, z0, z1], this.w)],
-      ["south", -T, this.L + T, (u0, u1, z0, z1) => boxGeo([u0, u1, this.D - P, this.D + T, z0, z1], this.w)],
-      ["west", P, this.D - P, (u0, u1, z0, z1) => boxGeo([-T, P, u0, u1, z0, z1], this.w)],
-      ["east", P, this.D - P, (u0, u1, z0, z1) => boxGeo([this.L - P, this.L + T, u0, u1, z0, z1], this.w)],
-    ];
-    const stubs: BufferGeometry[] = [];
-    for (const [wall, a, b, box] of sides) {
-      const openings = this.room.walls[wall];
-      const gaps = openings.filter((o) => (o.fill === "door" || o.fill === "passage") && o.v0 < cut).sort((x, y) => x.u0 - y.u0);
-      let u = a;
-      for (const o of gaps) {
-        if (o.u0 > u) stubs.push(box(u, o.u0, 0, cut));
-        if (o.v0 > 0) stubs.push(box(o.u0, o.u1, 0, o.v0));
-        u = Math.max(u, o.u1);
-        if (o.fill !== "door") continue;
-        const door = new Mesh(box(o.u0, o.u1, o.v0, Math.min(cut, o.v1)), new MeshStandardMaterial({ color: this.room.doorColor ?? 0x9c7a55, roughness: 0.8, flatShading: true }));
-        this.scene.add(this.surface(door));
-        const parts = this.openingParts.get(`${wall}:${openings.indexOf(o)}`);
-        if (parts) parts.stub = door; // a door a sensor draws hides it (its leaf keeps a solid foot of its own)
-      }
-      if (b > u) stubs.push(box(u, b, 0, cut));
+    const { solid, doors } = wallStubs(this.room.walls, this.L, this.D, T, cut);
+    for (const d of doors) {
+      const door = new Mesh(boxGeo(d.box, this.w), new MeshStandardMaterial({ color: this.room.doorColor ?? 0x9c7a55, roughness: 0.8, flatShading: true }));
+      this.scene.add(this.surface(door));
+      const parts = this.openingParts.get(`${d.wall}:${d.index}`);
+      if (parts) parts.stub = door; // a door a sensor draws hides it (its leaf keeps a solid foot of its own)
     }
+    const stubs = solid.map((x) => boxGeo(x, this.w));
     this.scene.add(this.surface(new Mesh(mergeGeometries(stubs), stubMat)));
     stubs.forEach((g) => g.dispose());
   }
@@ -3488,7 +3470,6 @@ export class SalonScene {
   private addWall(
     name: WallName,
     openings: Opening[],
-    len: number,
     at: (u: number, v: number) => Vector3,
     run: "x" | "y",
     normal: Vector3,
@@ -3507,23 +3488,8 @@ export class SalonScene {
       mats: [{ m: wallMat, base: 1 }],
       fade: 1,
     };
-    const geos: BufferGeometry[] = [];
-    const seg = (u0: number, u1: number, v0: number, v1: number) => {
-      if (u1 - u0 < 0.001 || v1 - v0 < 0.001) return;
-      const g = run === "x" ? new BoxGeometry(u1 - u0, v1 - v0, T) : new BoxGeometry(T, v1 - v0, u1 - u0);
-      const c = at((u0 + u1) / 2, (v0 + v1) / 2);
-      g.translate(c.x, c.y, c.z);
-      geos.push(g);
-    };
+    const geos = wallBoxes(name, openings, this.L, this.D, this.H, T).map((x) => boxGeo(x, this.w));
     const sorted = [...openings].sort((a, b) => a.u0 - b.u0);
-    let u = run === "x" ? -T : 0;
-    for (const o of sorted) {
-      seg(u, o.u0, 0, this.H);
-      seg(o.u0, o.u1, 0, o.v0);
-      seg(o.u0, o.u1, o.v1, this.H);
-      u = o.u1;
-    }
-    seg(u, run === "x" ? len + T : len, 0, this.H);
     const wall = new Mesh(mergeGeometries(geos), wallMat);
     geos.forEach((g) => g.dispose());
     this.scene.add(this.surface(wall));
