@@ -1444,10 +1444,16 @@ apagadas duermen acurrucadas en su sitio (las luces no disponibles no cuentan, y
 «a oscuras»); si hay alguien en una zona de `presence`, van a la zona ocupada más pequeña (y se quedan mientras siga
 ocupada); si no, descansan donde se sientan las mascotas del Modo vivo (el final de `room.pets`, o el centro). Buscan
 piso libre (no se meten en el sofá) y caminan rodeando los muebles. Solo se mueven cuando cambia eso que miran: una
-caminata corta (0,8–6 s) y luego quietas, sin animación en reposo (0 fps; un modelo propio con animaciones hace de vez
+caminata corta (unos segundos) y luego quietas, sin animación en reposo (0 fps; un modelo propio con animaciones hace de vez
 en cuando un gesto corto, ver abajo). Sin movimiento (Modo ahorro, movimiento reducido) aparecen directamente en su
 nuevo sitio y quedan quietas. Con habitantes, el Modo vivo no hace entrar mascotas (serían dos
 gatos). Un lector de pantalla oye «Nube duerme · Rocco mira la TV».
+
+Al salir se giran hacia donde van, siempre por el lado más corto: un ángulo chico lo corrigen ya caminando y uno grande
+en el lugar, con pasitos. Redondean las esquinas (si no hay espacio, giran ahí mismo) y al llegar se giran a su posición
+de descanso. Los pasos avanzan con los metros recorridos y no con el tiempo, así las patas apoyadas no resbalan al
+acelerar ni al frenar. Una orden nueva a mitad de camino sigue desde donde van, a la velocidad que llevan. Todo el
+recorrido se calcula al salir (`src/resident-motion.ts`).
 
 Varios habitantes no se atraviesan. Cada uno conoce el camino de los demás y elige el primero que llega sin tocar a
 nadie: directo, rodeando al que está quieto o esperando un momento. Si el lugar está ocupado, queda al lado. En un
@@ -1475,7 +1481,8 @@ hasta que llega o si no se puede leer, se ve el aspecto de `model`. Se escala a 
 más separado de los demás, en proporción), se apoya en el piso y gira hacia donde va. Sin animaciones es una pose fija: al caminar da saltitos y duerme y se sienta en la misma pose.
 
 **Con animaciones** (un modelo con esqueleto y clips con estos nombres; puede faltar cualquiera): `walk` al caminar (en el
-lugar, la tarjeta lo mueve; se reproduce 2,2× más rápido, al paso de los habitantes), y en reposo una pose quieta
+lugar, la tarjeta lo mueve; avanza con el camino recorrido: 4 s de clip por metro, es decir, 2,2× a 0,55 m/s, así que las
+patas quedan fijas si el clip a velocidad normal corresponde a 0,25 m/s con el `size` usado), y en reposo una pose quieta
 (el primer cuadro de `idle`) con un gesto corto cada 5–14 s: `wag`, `idle`, `laugh`, `yawn`, `look` (mira a los lados),
 `cuddle` (regalonea: orejas atrás, frotando la cabeza), `hop` (un saltito) o `sit` (este, unos segundos). Con todo apagado se echa (`lie_down`, sin loop) y duerme (`sleep`, quieta, con una respiración cada 12–22 s);
 al despertar se para con `lie_down` al revés. Solo se dibuja mientras corre uno de esos clips (un temporizador avisa el

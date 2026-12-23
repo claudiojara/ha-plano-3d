@@ -24,6 +24,8 @@ export const CLIP_NAMES = ["walk", "idle", "wag", "laugh", "yawn", "look", "cudd
 
 /** Tripo's quadruped walk steps slowly for a puppy crossing the room at the residents' pace: played this much faster. */
 export const WALK_TIME_SCALE = 2.2;
+/** Its paws stay put at this pace then (m/s): what `walk` is made for. The card shows the frame of the ground covered. */
+export const WALK_SPEED = 0.55;
 const FADE = 0.25;
 /** Into a leap: it is crouching by then. */
 const LEAP_FADE = 0.12;
@@ -85,6 +87,14 @@ export class ClipPlayer {
   private sitting = false;
   private leap?: LeapAt;
   private seeked = false;
+  /** the ground covered (m) and how long its steps are (0 standing .. 1); without it `walk` just runs */
+  private gait?: { walked: number; stride: number };
+  /** what is showing, and what was when the fade under way began */
+  private weights = new Map<AnimationAction, number>();
+  private faded = new Map<AnimationAction, number>();
+  private fadeStart = 0;
+  private fadeMs = 0;
+  private settled = true;
 
   constructor(
     root: Object3D,
@@ -107,6 +117,11 @@ export class ClipPlayer {
   /** Leaping: how far along it is; undefined when it is not. */
   setLeap(at: LeapAt | undefined) {
     this.leap = at;
+  }
+
+  /** Walking: the ground covered so far (m) and how long its steps are; undefined: `walk` runs on its own time. */
+  setGait(walked: number | undefined, stride = 1) {
+    this.gait = walked === undefined ? undefined : { walked, stride };
   }
 
   /** The model's own clip for a leap up or down. */
@@ -159,7 +174,7 @@ export class ClipPlayer {
   /** Busy: a clip is running (frames wanted until it ends). */
   get busy(): boolean {
     const k = this.phase?.kind;
-    return k === "walk" || k === "leap" || k === "play" || k === "lying" || k === "rising" || (this.lastNow ?? 0) < this.fadeEnd || (!!this.pending && this.target === "rest");
+    return k === "walk" || k === "leap" || k === "play" || k === "lying" || k === "rising" || (this.lastNow ?? 0) < this.fadeEnd || !this.settled || (!!this.pending && this.target === "rest");
   }
 
   private fadeEnd = 0; // ms: a crossfade runs until then (frames wanted even towards a still pose)
@@ -183,16 +198,46 @@ export class ClipPlayer {
     const from = a === this.current && o.reverse && a.time > 0 ? a.time : clipLen;
     a.time = o.reverse ? from : a === this.current ? a.time : 0;
     a.paused = !!o.paused;
-    a.setEffectiveWeight(1);
     a.play();
     const fade = o.fade ?? FADE;
     this.fadeEnd = (this.lastNow ?? 0) + fade * 1000 + 50;
-    if (this.current && this.current !== a) {
-      if (fade > 0) this.current.crossFadeTo(a, fade, false);
-      else this.current.stop();
-    }
+    this.faded = new Map(this.weights);
+    this.fadeStart = this.lastNow ?? 0;
+    this.fadeMs = this.weights.size ? fade * 1000 : 0;
+    this.settled = false;
     this.current = a;
     return ((o.reverse ? from : clipLen) / Math.abs(a.timeScale || 1)) * 1000;
+  }
+
+  /** Shares the pose out among the clips: from what it was showing to its clip; walking, between it and standing. */
+  private weigh(now: number) {
+    const k = this.fadeMs > 0 ? Math.min(1, Math.max(0, (now - this.fadeStart) / this.fadeMs)) : 1;
+    const goal = new Map<AnimationAction, number>();
+    const idle = this.actions.get("idle");
+    if (this.phase?.kind === "walk" && this.gait && this.current) {
+      const a = this.current;
+      const secs = a.getClip().duration;
+      const t = (this.gait.walked * WALK_TIME_SCALE) / WALK_SPEED;
+      a.paused = true;
+      a.time = t - Math.floor(t / secs) * secs;
+      goal.set(a, idle ? this.gait.stride : 1);
+      if (idle) {
+        if (!this.weights.has(idle)) idle.reset().play();
+        idle.paused = true;
+        idle.time *= 1 - k; // it may have been fidgeting
+        goal.set(idle, 1 - this.gait.stride);
+      }
+    } else if (this.current) goal.set(this.current, 1);
+    this.weights = new Map();
+    for (const a of this.actions.values()) {
+      const w = (this.faded.get(a) ?? 0) * (1 - k) + (goal.get(a) ?? 0) * k;
+      if (w > 0 || goal.has(a)) {
+        a.setEffectiveWeight(w);
+        this.weights.set(a, w);
+      } else a.stop();
+    }
+    if (k >= 1) this.faded.clear();
+    this.settled = k >= 1;
   }
 
   /** The still pose of the target state (first frame of idle / sleep). */
@@ -216,10 +261,12 @@ export class ClipPlayer {
     const dt = this.lastNow === undefined ? 0 : Math.min(0.1, Math.max(0, (now - this.lastNow) / 1000));
     this.seeked = this.lastNow !== undefined && (now < this.lastNow || now - this.lastNow > SEEK_MS);
     this.lastNow = now;
+    if (this.seeked) this.fadeMs = 0;
     if (!motion) return this.still();
     this.changed = false;
     this.step(now);
     if (!this.busy && !this.changed) return false;
+    this.weigh(now);
     this.mixer.update(dt);
     return true;
   }
@@ -234,6 +281,7 @@ export class ClipPlayer {
     this.target = this.target === "sleep" ? "sleep" : "rest";
     this.hold(0, 0);
     this.stillKey = key;
+    this.weigh(0);
     this.mixer.update(0);
     return true;
   }
@@ -241,8 +289,10 @@ export class ClipPlayer {
   /** Only `a` plays, at full weight (no fade left from before). */
   private alone(a: AnimationAction | undefined) {
     for (const o of this.actions.values()) if (o !== a) o.stop();
+    this.weights = new Map(a ? [[a, 1]] : []);
+    this.faded.clear();
+    this.fadeMs = 0;
     if (!a) this.current = undefined;
-    else a.stopFading().setEffectiveWeight(1);
   }
 
   /** The frame of the leap it is at: of its own clip, or standing still when it has none for that way. */

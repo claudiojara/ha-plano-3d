@@ -53,6 +53,9 @@ function modelFor(url: string): ModelCache<Loaded> {
   return m;
 }
 
+/** The gait phase (radians) of a still model for each metre walked. */
+const HOPS = 16;
+
 /** How far up (m) a walking resident of longest side `size` is at gait phase `gait`: small hops, two per stride. */
 export function hopHeight(size: number, gait: number): number {
   return Math.abs(Math.sin(gait)) * size * 0.07;
@@ -85,8 +88,9 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
     last = { p, t };
     if (!own) return fallback?.place(p, t);
     player?.setState(stateOf(p));
+    player?.setGait(p.walked, p.stride);
     player?.setLeap(p.leap);
-    const hop = p.state === "walk" && !p.leap && !player?.has("walk") ? hopHeight(size, p.gait) * (p.stride ?? 1) : 0;
+    const hop = p.state === "walk" && !p.leap && !player?.has("walk") ? hopHeight(size, p.walked === undefined ? p.gait : p.walked * HOPS) * (p.stride ?? 1) : 0;
     // without a clip for this leap: a softer one, of the whole model
     const l = p.leap && !player?.leapClip(p.leap.up) ? leapPose(p.leap) : undefined;
     const bend = l ? (l.bendFront + l.bendBack) / 2 : 0;

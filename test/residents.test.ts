@@ -141,6 +141,13 @@ describe("spots and walks", () => {
     const from: [number, number] = [1.2, 0.3];
     const to: [number, number] = [3.8, 0.3];
     expect(segmentClear(GENERIC_ROOM, from, to)).toBe(false);
+    // the same as looking at a point every 5 cm
+    for (let i = 0; i < 400; i++) {
+      const [a, b] = [0, 7].map((o): [number, number] => [(((i + o) * 0.618) % 1) * GENERIC_ROOM.size.length, (((i + o) * 0.377) % 1) * GENERIC_ROOM.size.depth]);
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.05);
+      const free = Array.from({ length: n - 1 }, (_, k) => (k + 1) / n).every((k) => isFree(GENERIC_ROOM, [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], undefined, 0.096));
+      expect(segmentClear(GENERIC_ROOM, a, b), `${a} ${b}`).toBe(free);
+    }
     const path = walkPath(GENERIC_ROOM, from, to);
     expect(path.length).toBeGreaterThan(2);
     for (let i = 1; i < path.length; i++) expect(segmentClear(GENERIC_ROOM, path[i - 1], path[i])).toBe(true);
@@ -154,20 +161,31 @@ describe("climbing (room.climbs)", () => {
   const floor = { x: 3, y: 1, heading: 0, pose: "sit" as const };
   const top = { x: 1, y: 1.6, z: 0.5, climb: 0, heading: 0, pose: "sit" as const };
 
+  /** it goes through each of these points, or cuts the corner there a little */
+  const passes = (r: ReturnType<typeof route>, way: [number, number, number][]) => {
+    let from = 0;
+    for (const q of way) {
+      const i = r.pts.findIndex((p, k) => k >= from && Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.05);
+      expect(i, `${q}`).toBeGreaterThanOrEqual(0);
+      from = i;
+    }
+  };
+
   it("up: across the floor to the foot of the ladder, then step by step, slower", () => {
     const r = route(room, floor, top);
     expect(r.pts[0]).toEqual([3, 1, 0]);
-    expect(r.pts.slice(-3)).toEqual([[1, 1, 0], [1, 1.3, 0.25], [1, 1.6, 0.5]]);
+    passes(r, [[1, 1, 0], [1, 1.3, 0.25], [1, 1.6, 0.5]]);
+    expect(r.pts.at(-1)).toEqual([1, 1.6, 0.5]);
     expect(r.segMs.length).toBe(r.pts.length - 1);
-    const climb = Math.hypot(0.3, 0.25);
-    expect(r.segMs.at(-1)).toBeCloseTo((climb / CLIMB_SPEED) * 1000);
+    const climb = r.pts.findIndex((p) => p[2] > 0.02);
+    for (let t = r.at[climb]; t < r.at.at(-1)!; t += 20) expect(walkAt(r, t).speed).toBeLessThanOrEqual(CLIMB_SPEED + 1e-9);
   });
 
   it("down the way it came; on the same place up high: straight", () => {
     const r = route(room, { ...top, x: 1.2 }, floor);
-    expect(r.pts.slice(0, 4)).toEqual([[1.2, 1.6, 0.5], [1, 1.6, 0.5], [1, 1.3, 0.25], [1, 1, 0]]);
+    passes(r, [[1.2, 1.6, 0.5], [1, 1.6, 0.5], [1, 1.3, 0.25], [1, 1, 0]]);
     expect(r.pts.at(-1)).toEqual([3, 1, 0]);
-    expect(route(room, top, { ...top, x: 1.3 }).pts).toEqual([[1, 1.6, 0.5], [1.3, 1.6, 0.5]]);
+    for (const p of route(room, top, { ...top, x: 1.3 }).pts) expect(p.slice(1)).toEqual([1.6, 0.5]);
   });
 });
 
@@ -200,7 +218,7 @@ describe("jumping up (room.climbs[].jump)", () => {
         expect(at(seg, f).leap?.up).toBe(up);
         expect(at(seg, f).leap?.k).toBeCloseTo(k, 5);
       }
-      expect(at(j - 2, 0.5).leap).toBeUndefined();
+      if (j > 1) expect(at(j - 2, 0.5).leap).toBeUndefined();
     }
   });
 
@@ -277,15 +295,15 @@ describe("jumping up (room.climbs[].jump)", () => {
     }
   });
 
-  it("without `jump` the ladder stays exactly as it was", () => {
+  it("without `jump` it is a ladder: no leap, up at its slope", () => {
     const ladder = { ...room, climbs: [{ name: "Sillón", path: room.climbs[0].path }] };
     const r = route(ladder, floor, top);
-    expect(Object.keys(r).sort()).toEqual(["pts", "segMs"]);
-    expect(r.segMs.at(-1)).toBeCloseTo((Math.hypot(0.9, 0.52) / CLIMB_SPEED) * 1000);
+    expect(r.jumps).toBeUndefined();
     const total = start(r, r.segMs.length);
-    expect(walkAt(r, total / 2)).toMatchObject({ air: false, pitch: 0 });
-    expect(walkAt(r, total / 2).leap).toBeUndefined();
+    expect(walkAt(r, total / 3)).toMatchObject({ air: false, pitch: 0 });
+    expect(walkAt(r, total / 3).leap).toBeUndefined();
     expect(walkAt(r, total).z).toBeCloseTo(0.52);
-    expect(walkAt(r, total).pitch).toBeCloseTo(Math.atan2(0.52, 0.9) * 0.7);
+    expect(walkAt(r, total - 1500).pitch).toBeCloseTo(Math.atan2(0.52, 0.9) * 0.7);
+    expect(walkAt(r, total).pitch).toBeCloseTo(0);
   });
 });

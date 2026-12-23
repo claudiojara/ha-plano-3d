@@ -7,7 +7,8 @@
  *
  * Pure: the layer (residents-scene.ts) hands in the others as tracks. On its own, a resident never comes here.
  */
-import { afterLeap, freeSpot, isFree, landing, obstacles, route, MAX_WALK_MS, segmentGap, WALK_SPEED, walkAt, type Avoid, type Pose, type Route, type Spot, type Ways, type XY } from "./residents";
+import { walkTime } from "./resident-motion";
+import { afterLeap, freeSpot, isFree, landing, obstacles, route, segmentGap, walkAt, walkPath, type Avoid, type Pose, type Route, type Spot, type Ways, type XY } from "./residents";
 import type { RoomSpec } from "./room";
 
 /** A resident's body somewhere: a capsule on the floor plan, as long and wide as its size and pose ask. */
@@ -38,7 +39,7 @@ const WIDE_LYING = 0.34;
 const HIGH = 0.9;
 const HIGH_LYING = 0.45;
 /** What must be left between two bodies (m): on the way, and at rest. */
-const CLEAR = 0.04;
+const CLEAR = 0.05;
 const CLEAR_REST = 0.06;
 
 const halfLength = (size: number) => HALF * size;
@@ -151,15 +152,15 @@ function beside(room: RoomSpec, at: XY, heading: number, size: number, resting: 
   return freeSpot(room, at, obs);
 }
 
-/** Other free floor points round `at`, one on each side of it (up to 90 cm away): for when the nearest one is behind somebody. */
-function around(room: RoomSpec, at: XY, heading: number, size: number, resting: readonly Body[]): XY[] {
+/** Other free floor points round `at` that will do (`ok`), one on each side of it (up to 1.6 m away): for when the nearest one is behind somebody. */
+function around(room: RoomSpec, at: XY, heading: number, size: number, resting: readonly Body[], ok: (p: XY) => boolean): XY[] {
   const obs = obstacles(room);
   const out: XY[] = [];
   for (let k = 0; k < 8; k++) {
     const a = (k / 8) * Math.PI * 2;
-    for (let d = 0.1; d < 0.95; d += 0.1) {
+    for (let d = 0.1; d < 1.65; d += 0.1) {
       const p: XY = [at[0] + Math.cos(a) * d, at[1] + Math.sin(a) * d];
-      if (!isFree(room, p, obs) || !resting.every((o) => roomy({ x: p[0], y: p[1], heading }, size, o))) continue;
+      if (!isFree(room, p, obs) || !resting.every((o) => roomy({ x: p[0], y: p[1], heading }, size, o)) || !ok(p)) continue;
       out.push([Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]);
       break;
     }
@@ -234,11 +235,11 @@ export function asideSpot(room: RoomSpec, own: number, size: number, to: Spot, o
 // ---------- the way there ----------
 
 /** A resident at rest, then on its way, then at rest at its end. */
-export function trackOf(size: number, at: Spot, walk?: { way: Route; start: number; to: Spot }): Track {
+export function trackOf(size: number, at: Spot, walk?: { way: Route; start: number; to: Spot }, spin?: { end: number; heading(t: number): number }): Track {
   const rest = (s: Spot): Body => ({ x: s.x, y: s.y, z: s.z ?? 0, heading: s.heading, lying: s.pose === ("sleep" as Pose), size });
-  if (!walk) return { size, end: -Infinity, body: () => rest(at) };
+  if (!walk) return { size, end: spin?.end ?? -Infinity, body: (t) => (spin && t < spin.end ? { ...rest(at), heading: spin.heading(t) } : rest(at)) };
   const { way, start, to } = walk;
-  const end = start + way.segMs.reduce((a, b) => a + b, 0);
+  const end = start + way.at[way.segMs.length];
   return {
     size,
     end,
@@ -246,7 +247,7 @@ export function trackOf(size: number, at: Spot, walk?: { way: Route; start: numb
       if (t >= end) return rest(to);
       if (t < start) return rest(at);
       const p = walkAt(way, t - start);
-      return { x: p.x, y: p.y, z: p.z, heading: p.heading ?? at.heading, lying: false, size, air: p.air };
+      return { x: p.x, y: p.y, z: p.z, heading: p.heading, lying: false, size, air: p.air };
     },
   };
 }
@@ -258,23 +259,32 @@ export function meets(own: Track, others: readonly Track[], now: number, enough 
   let sum = 0;
   const end = Math.max(own.end, ...others.map((o) => o.end));
   const last = Number.isFinite(end) ? Math.max(now, end) : now;
-  for (let t = now; ; t = Math.min(last, t + STEP_MS)) {
+  for (let t = now; ; t += STEP_MS) {
     const b = own.body(t);
     for (const o of others) {
-      const short = CLEAR - bodyGap(b, o.body(t));
+      const c = o.body(t);
+      // far from each other: nothing to work out
+      if (Math.hypot(b.x - c.x, b.y - c.y) > halfLength(b.size) + halfLength(c.size) + CLEAR) continue;
+      const short = CLEAR - bodyGap(b, c);
       if (short > 0) sum += short * STEP_MS;
     }
     if (sum >= enough || t >= last) return sum;
   }
 }
 
-/** What to walk round: everybody's resting body, by the width of the one walking. */
-const avoiding = (size: number, others: readonly Track[]): Avoid[] =>
-  rests(others)
+/** The same track, each moment `meets` looks at from `now` on worked out once. */
+function remembered(track: Track, now: number): Track {
+  const known: Body[] = [];
+  return { ...track, body: (t) => (known[Math.round((t - now) / STEP_MS)] ??= track.body(t)) };
+}
+
+/** What to walk round: everybody's resting body (or where they all are now), by the width of the one walking (`half`). */
+const avoiding = (size: number, others: readonly Track[], bodies = rests(others), half = halfWidth(size, false)): Avoid[] =>
+  bodies
     .filter((b) => b.z < HIGH * size)
     .map((b) => {
       const c = capsule(b);
-      return { a: c.a, b: c.b, r: c.r + halfWidth(size, false) + CLEAR + 0.04 };
+      return { a: c.a, b: c.b, r: c.r + half + CLEAR + 0.04 };
     });
 
 export interface Plan {
@@ -302,6 +312,7 @@ export interface PlanInput {
 
 /** A metre further from what was asked is worth this wait (ms). */
 const OFF_MS = 2500;
+/** (in whole steps of `meets`) */
 const WAIT_STEP_MS = 300;
 const MAX_WAITS = 20;
 
@@ -312,30 +323,61 @@ export function plan(o: PlanInput): Plan {
   let list = goals(room, size, start, o.to, others);
   if (!list.length) list = goals(room, size, start, floorNear(room, size, o.to, others), others);
   const best = firstClear(o, start, list);
-  if (!best.meets || o.to.climb !== undefined) return best;
-  // no clear way there: the nearest place this side of whoever is in the way
-  const other = around(room, [o.to.x, o.to.y], o.to.heading, size, rests(others));
+  if (o.to.climb !== undefined || (!best.meets && !shutIn(o, start, best))) return best;
+  // no clear way there, or none back: the nearest place this side of whoever is in the way
+  const other = around(room, [o.to.x, o.to.y], o.to.heading, size, rests(others), (p) => !behind(o, start, p));
   const more = other.flatMap(([x, y]) => list.slice(0, 3).map((g) => ({ ...g, to: { ...g.to, x, y }, off: g.off + Math.hypot(x - o.to.x, y - o.to.y) })));
   const beside = more.length ? firstClear(o, start, more) : best;
-  return beside.meets ? best : beside;
+  // (they may be too close to each other already: then none is quite clear)
+  return beside.meets > best.meets / 2 ? best : beside;
+}
+
+/** It gets there before somebody who will then rest in the only way out. */
+function shutIn(o: PlanInput, start: Spot, p: Plan): boolean {
+  const resting = o.others.map((t): Track => ({ size: t.size, end: -Infinity, body: () => t.body(t.end) }));
+  return meets(trackOf(o.size, o.from, p), resting, o.now, 1) > 0 && behind(o, start, [p.to.x, p.to.y]);
+}
+
+/** Once everybody is at rest there is no way between where it starts and `p`. */
+function behind({ room, size, others }: PlanInput, start: Spot, p: XY): boolean {
+  const [x, y] = start.climb === undefined ? [start.x, start.y] : footOf(room, start.climb);
+  // (whoever takes the place it leaves does not shut it in)
+  const avoid = avoiding(size, others).filter((v) => segmentGap([x, y], [x, y], v.a, v.b) >= v.r);
+  if (!avoid.length) return false;
+  const way = walkPath(room, p, [x, y], avoid);
+  return way.slice(1).some((q, i) => avoid.some((v) => segmentGap(way[i], q, v.a, v.b) < v.r - 0.08));
 }
 
 /** The first of the places to be reached without touching anybody, else the one reached touching least. */
 function firstClear(o: PlanInput, start: Spot, list: readonly Goal[]): Plan {
-  const { room, size, from, now, others, leaping } = o;
-  const avoid = avoiding(size, others);
-  const length = (w: Route) => w.segMs.reduce((a, b) => a + b, 0);
-  const wayTo = (g: Goal, ways: Ways, wait = 0) => (leaping ? afterLeap(room, leaping.way, leaping.seg, g.to, ways, wait) : route(room, from, g.to, false, ways));
+  const first = findClear(o, start, list, false);
+  if (!first.meets) return first;
+  // its tail or nose may touch while it turns at a corner: with room to turn all the way round
+  const wide = findClear(o, start, list, true);
+  return wide.meets < first.meets ? wide : first;
+}
+
+function findClear(o: PlanInput, start: Spot, list: readonly Goal[], wide: boolean): Plan {
+  const { room, size, from, now, leaping } = o;
+  const others = o.others.map((t) => remembered(t, now));
+  const avoid = avoiding(size, others, undefined, wide ? halfLength(size) : undefined);
+  // face to face with somebody about to go: round where that one is now
+  const close = others.filter((t) => t.end > now).map((t) => t.body(now)).filter((b) => Math.hypot(b.x - start.x, b.y - start.y) < 1.2);
+  const round = close.length ? [...avoid, ...avoiding(size, others, close)] : undefined;
+  const length = (w: Route) => w.at[w.segMs.length];
+  // on its way it brakes, or lands, and stands there while it waits; at rest it just sets out later
+  const going = !leaping && (from.speed ?? 0) > 0.05;
+  const wayTo = (g: Goal, ways: Ways, wait = 0) => (leaping ? afterLeap(room, leaping.way, leaping.seg, g.to, { ...ways, wait }) : route(room, from, g.to, { ...ways, wait }));
   // each place straight, and round whoever is at rest; worked out only when needed (`atLeast`: no way there is shorter)
   const options = list
     .flatMap((g) => {
       const extra = g.off * OFF_MS;
-      const atLeast = extra + Math.min(MAX_WALK_MS, (Math.hypot(g.to.x - start.x, g.to.y - start.y) / WALK_SPEED) * 1000);
-      return [g.ways, { ...g.ways, avoid }].map((ways) => ({ g, ways, extra, atLeast, way: undefined as Route | undefined }));
+      const atLeast = extra + Math.max(0, walkTime(Math.hypot(g.to.x - start.x, g.to.y - start.y)) - (going ? 300 : 0));
+      return [...(wide ? [] : [g.ways]), { ...g.ways, avoid }, ...(round && !wide ? [{ ...g.ways, avoid: round }] : [])].map((ways) => ({ g, ways, extra, atLeast, way: undefined as Route | undefined, track: undefined as Track | undefined }));
     })
     .sort((a, b) => a.atLeast - b.atLeast);
   const moving = Math.max(0, ...others.map((t) => t.end - now));
-  const step = Math.max(WAIT_STEP_MS, moving / MAX_WAITS);
+  const step = Math.ceil(Math.max(WAIT_STEP_MS, moving / MAX_WAITS) / STEP_MS) * STEP_MS;
   let clear: (Plan & { cost: number }) | undefined;
   let least: Plan | undefined;
   for (let wait = 0; wait <= (moving ? moving + step : 0); wait += step) {
@@ -345,9 +387,13 @@ function firstClear(o: PlanInput, start: Spot, list: readonly Goal[]): Plan {
       x.way ??= wayTo(x.g, x.ways);
       const cost = wait + length(x.way) + x.extra;
       if (clear && cost >= clear.cost) continue;
-      const way = leaping && wait ? wayTo(x.g, x.ways, wait) : x.way;
-      const p = leaping ? { way, start: leaping.start, leave: leaping.start, to: x.g.to } : { way, start: now + wait + o.rise, leave: now + wait, to: x.g.to };
-      const m = meets(trackOf(size, from, p), others, now, least?.meets);
+      const inWay = wait > 0 && (leaping || going);
+      const way = inWay ? wayTo(x.g, x.ways, wait) : x.way;
+      const p = leaping ? { way, start: leaping.start, leave: leaping.start, to: x.g.to } : { way, start: now + (inWay ? 0 : wait) + o.rise, leave: now + (inWay ? 0 : wait), to: x.g.to };
+      const own = trackOf(size, from, p);
+      // setting out later is the same track, later
+      if (!inWay && !leaping) x.track ??= remembered(trackOf(size, from, { ...p, start: now + o.rise }), now);
+      const m = meets(inWay || leaping ? own : { ...own, body: (t) => x.track!.body(Math.max(now, t - wait)) }, others, now, least?.meets);
       if (m === 0) clear = { ...p, meets: 0, cost };
       else if (!least || m < least.meets) least = { ...p, meets: m };
     }

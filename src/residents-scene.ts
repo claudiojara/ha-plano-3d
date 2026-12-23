@@ -17,6 +17,7 @@ import type { PickResident } from "./picking";
 import type { ResidentCommand } from "./resident-actions";
 import { buildResidentPet, type ResidentModel3D } from "./resident-model";
 import { asideSpot, isFull, meets, plan, settleSpot, trackOf, type Track } from "./resident-company";
+import { TURN_GAIT, turnOf } from "./resident-motion";
 import type { Resident, Route, Spot } from "./residents";
 import { afterLeap, GLB_SIZE, landing, route, walkAt } from "./residents";
 import type { RoomSpec } from "./room";
@@ -32,6 +33,8 @@ interface Walk extends Route {
   rested: boolean;
   /** turn round this many times once there */
   spin?: number;
+  /** its gait when it set out (m): the steps go on where they were */
+  gait0: number;
 }
 
 interface Spin {
@@ -39,6 +42,7 @@ interface Spin {
   ms: number;
   from: number;
   turns: number;
+  gait0: number;
 }
 
 interface Rig {
@@ -49,6 +53,8 @@ interface Rig {
   spin?: Spin;
   hit: Mesh;
   hitZ: number;
+  /** its gait so far (m) */
+  gait: number;
   /** orders waiting for the resident to finish what it is doing */
   waiters: (() => void)[];
 }
@@ -61,11 +67,21 @@ export const residentOfPick = (pick: string | undefined): string | undefined => 
 
 /** One turn in place takes this long (ms). */
 export const SPIN_TURN_MS = 1100;
+/** How often it looks whether there is room to turn round (ms). */
+const SPIN_WAIT_MS = 120;
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
-/** On a way with a leap, a built-in pet gets up and sits down over this long (ms) instead of at once. */
+/** A built-in pet gets up and sits down over this long (ms) instead of at once. */
 const SIT_MS = 220;
+
+/** Told to face this little elsewhere (rad) where it already is, it does not bother to step. */
+const SAME_WAY = 0.02;
+/** Turning round, its steps are this long. */
+const SPIN_STRIDE = 0.5;
+
+/** How far a turn round has gone at `now` (rad). */
+const turnedAt = (s: Spin, now: number) => smooth(Math.min(1, Math.max(0, now - s.start) / s.ms)) * s.turns * Math.PI * 2;
 
 /** A resident's longest side (m). */
 const sizeOf = (r: Resident) => r.size ?? GLB_SIZE[r.model];
@@ -114,7 +130,7 @@ export class ResidentsLayer {
       const radius = Math.max(0.2, sizeOf(r) * 0.55);
       const hit = new Mesh(new SphereGeometry(radius, 12, 8), new MeshBasicMaterial({ visible: false }));
       hit.userData.entity = residentPickId(r.id);
-      const rig: Rig = { r, pet, at, hit, hitZ: radius * 0.75, waiters: [] };
+      const rig: Rig = { r, pet, at, hit, hitZ: radius * 0.75, gait: 0, waiters: [] };
       this.put(rig, { ...at, state: at.pose, gait: 0 });
       this.object.add(pet.root, hit);
       this.rigs.set(r.id, rig);
@@ -131,6 +147,7 @@ export class ResidentsLayer {
 
   /** Places the model and its hit sphere. */
   private put(rig: Rig, p: PetPoseIn, t?: number) {
+    if (p.walked !== undefined) rig.gait = p.walked;
     rig.pet.place(p, t);
     rig.hit.position.set(...this.world(p.x, p.y, rig.hitZ + (p.z ?? 0)));
   }
@@ -161,11 +178,11 @@ export class ResidentsLayer {
         if (w && p?.leap) {
           // it finishes its leap first
           const to = landing(w, p.seg);
-          rig.walk = { ...this.timed(afterLeap(this.room, w, p.seg, to)), start: w.start, to, rested: w.rested, spin: cmd.spin };
+          rig.walk = { ...this.timed(afterLeap(this.room, w, p.seg, to)), start: w.start, to, rested: w.rested, gait0: w.gait0, spin: cmd.spin };
         } else {
           rig.at = { ...this.spotOf(rig, now), pose: "sit" };
           rig.walk = undefined;
-          this.spin(rig, cmd.spin, now);
+          this.spin(id, rig, cmd.spin, now);
         }
         this.giveWay(id, now);
       }
@@ -176,11 +193,21 @@ export class ResidentsLayer {
     return done;
   }
 
-  private spin(rig: Rig, turns: number, now: number) {
-    rig.spin = { start: now + (rig.pet.riseMs ?? 0), ms: SPIN_TURN_MS * turns, from: rig.at.heading, turns };
+  /** Turns round on the spot; in company, once the ones beside it leave it room (or at once when they never do). */
+  private spin(id: string, rig: Rig, turns: number, now: number) {
+    const start = now + (rig.pet.riseMs ?? 0);
+    const others = this.tracks(id);
+    const free = Math.max(now, ...others.map((o) => o.end));
+    const from = (wait: number): Spin => ({ start: start + wait, ms: SPIN_TURN_MS * turns, from: rig.at.heading, turns, gait0: rig.gait });
+    rig.spin = from(0);
+    for (let wait = 0; now + wait <= free + SPIN_WAIT_MS; wait += SPIN_WAIT_MS) {
+      rig.spin = from(wait);
+      if (!meets(this.trackOf(rig), others, now, 1)) return;
+    }
+    rig.spin = from(0);
   }
 
-  private timed = (way: Route) => ({ ...way, ms: Math.max(1, way.segMs.reduce((a, b) => a + b, 0)) });
+  private timed = (way: Route) => ({ ...way, ms: Math.max(1, way.at[way.segMs.length]) });
 
   private idle = (rig: Rig) => !rig.walk && !rig.spin && !rig.pet.acting;
 
@@ -200,8 +227,8 @@ export class ResidentsLayer {
   }
 
   private trackOf(rig: Rig): Track {
-    const w = rig.walk;
-    return trackOf(sizeOf(rig.r), rig.at, w && { way: w, start: w.start, to: w.to });
+    const { walk: w, spin: s } = rig;
+    return trackOf(sizeOf(rig.r), rig.at, w && { way: w, start: w.start, to: w.to }, s && { end: s.start + s.ms, heading: (t) => s.from + turnedAt(s, t) });
   }
 
   /**
@@ -217,13 +244,13 @@ export class ResidentsLayer {
     const w = rig.walk;
     const p = w && walkAt(w, now - w.start);
     if (animate && w && p?.leap) {
-      rig.walk = { ...this.timed(afterLeap(this.room, w, p.seg, to)), start: w.start, to, rested: w.rested };
+      rig.walk = { ...this.timed(afterLeap(this.room, w, p.seg, to)), start: w.start, to, rested: w.rested, gait0: w.gait0 };
       return true;
     }
     const from = this.spotOf(rig, now);
     rig.spin = undefined;
     const dist = Math.hypot(to.x - from.x, to.y - from.y, (to.z ?? 0) - (from.z ?? 0));
-    if (!animate || (dist < 0.05 && from.climb === to.climb)) {
+    if (!animate || (dist < 0.05 && from.climb === to.climb && Math.abs(turnOf(from.heading, to.heading)) < SAME_WAY)) {
       rig.walk = undefined;
       rig.at = to;
       this.put(rig, { ...to, state: to.pose, gait: 0 });
@@ -231,7 +258,7 @@ export class ResidentsLayer {
     }
     const way = this.timed(route(this.room, from, to));
     // lying down, it gets up first
-    rig.walk = { ...way, start: now + (rig.pet.riseMs ?? 0), to, rested: !w };
+    rig.walk = { ...way, start: now + (rig.pet.riseMs ?? 0), to, rested: !w, gait0: rig.gait };
     return true;
   }
 
@@ -241,7 +268,7 @@ export class ResidentsLayer {
     const size = sizeOf(rig.r);
     const from = this.spotOf(rig, now);
     const leaps = animate && !!this.leapOf(rig, now);
-    const here = (s: Spot) => !leaps && Math.hypot(s.x - from.x, s.y - from.y, (s.z ?? 0) - (from.z ?? 0)) < 0.05 && s.climb === from.climb;
+    const here = (s: Spot) => !leaps && Math.hypot(s.x - from.x, s.y - from.y, (s.z ?? 0) - (from.z ?? 0)) < 0.05 && s.climb === from.climb && Math.abs(turnOf(from.heading, s.heading)) < SAME_WAY;
     const appear = (s: Spot) => {
       rig.walk = rig.spin = undefined;
       rig.at = s;
@@ -286,13 +313,13 @@ export class ResidentsLayer {
     const from = this.spotOf(rig, now);
     const p = plan({ room: this.room, size: sizeOf(rig.r), from, to, now, rise: rig.pet.riseMs ?? 0, others: this.tracks(id), leaping });
     rig.spin = undefined;
-    if (!leaping && Math.hypot(p.to.x - from.x, p.to.y - from.y) < 0.05 && p.to.climb === from.climb) {
+    if (!leaping && Math.hypot(p.to.x - from.x, p.to.y - from.y) < 0.05 && p.to.climb === from.climb && Math.abs(turnOf(from.heading, p.to.heading)) < SAME_WAY) {
       rig.walk = undefined;
       rig.at = from;
       return false;
     }
     if (w && !leaping) rig.at = from; // it stands there until it goes on
-    rig.walk = { ...this.timed(p.way), start: p.start, leave: p.leave, to: p.to, rested: leaping ? w!.rested : !w };
+    rig.walk = { ...this.timed(p.way), start: p.start, leave: p.leave, to: p.to, rested: leaping ? w!.rested : !w, gait0: leaping ? w!.gait0 : rig.gait };
     return true;
   }
 
@@ -314,18 +341,12 @@ export class ResidentsLayer {
     }
   }
 
-  /** The way it faces on its way: still as it was while it gets up. */
-  private headingOf(rig: Rig, way: number | undefined, now: number): number {
-    return now < rig.walk!.start || way === undefined ? rig.at.heading : way;
-  }
-
   /** Where it is now, on its way or at rest. */
   private spotOf(rig: Rig, now: number): Spot {
     const w = rig.walk;
     if (!w) return rig.at;
     const p = walkAt(w, now - w.start);
-    const climb = w.jumps ? p.climb : p.seg >= w.segMs.length - 1 ? w.to.climb : undefined;
-    return { x: p.x, y: p.y, heading: this.headingOf(rig, p.heading, now), pose: "sit", ...(p.z > 1e-3 ? { z: p.z } : {}), ...(climb !== undefined ? { climb } : {}) };
+    return { x: p.x, y: p.y, heading: p.heading, pose: "sit", ...(p.z > 1e-3 ? { z: p.z } : {}), ...(p.climb !== undefined ? { climb: p.climb } : {}), ...(p.speed > 0.05 && now > w.start ? { speed: p.speed } : {}) };
   }
 
   /** How it looks now, on its way. */
@@ -334,12 +355,9 @@ export class ResidentsLayer {
     const ms = now - w.start;
     // in company it may have to wait first: as it was, or standing where it stopped
     if (now < (w.leave ?? 0)) return { ...rig.at, state: w.rested ? rig.at.pose : "sit", gait: 0, ...(w.rested ? {} : { sitting: 0 }) };
-    const p = walkAt(w, ms);
-    if (p.waiting) return { x: p.x, y: p.y, z: p.z, heading: p.heading ?? rig.at.heading, state: "sit", sitting: 0, gait: 0 };
-    const pose: PetPoseIn = { x: p.x, y: p.y, z: p.z, heading: this.headingOf(rig, p.heading, now), pitch: p.pitch, state: "walk", gait: (ms / 1000) * 9 };
-    if (!w.jumps) return pose;
+    const { x, y, z, heading, pitch, leap, stride, ahead, twist, gait } = walkAt(w, ms);
     const near = (d: number) => 1 - smooth(Math.min(1, Math.max(0, d / SIT_MS)));
-    return { ...pose, leap: p.leap, stride: ms < 0 ? 0 : p.stride, sitting: Math.max(w.rested && rig.at.pose === "sit" ? near(ms) : 0, w.to.pose === "sit" && !w.spin ? near(w.ms - ms) : 0) };
+    return { x, y, z, heading, pitch, state: "walk", gait: 0, walked: w.gait0 + gait, stride, ahead, twist, leap, sitting: Math.max(w.rested && rig.at.pose === "sit" ? near(ms) : 0, w.to.pose === "sit" && !w.spin ? near(w.ms - ms) : 0) };
   }
 
   /** Advances the walks and the animations (~30 fps). Keeps the loop alive only while something moves. */
@@ -361,14 +379,14 @@ export class ResidentsLayer {
     if (now - this.last < 33) return { draw: false, keep: true };
     this.last = now;
     let keep = false;
-    for (const rig of this.rigs.values()) {
+    for (const [id, rig] of this.rigs) {
       const w = rig.walk;
       if (w) {
         if (now - w.start >= w.ms) {
           rig.walk = undefined;
           rig.at = w.to;
           this.put(rig, { ...w.to, state: w.to.pose, gait: 0 });
-          if (w.spin) this.spin(rig, w.spin, now);
+          if (w.spin) this.spin(id, rig, w.spin, now);
         } else {
           keep = true;
           this.put(rig, this.poseOf(rig, now));
@@ -382,7 +400,9 @@ export class ResidentsLayer {
           this.put(rig, { ...rig.at, state: rig.at.pose, gait: 0 });
         } else {
           keep = true;
-          this.put(rig, { ...rig.at, heading: sp.from + smooth(k) * sp.turns * Math.PI * 2, state: "walk", gait: ((now - sp.start) / 1000) * 9 });
+          const turned = turnedAt(sp, now);
+          const ends = smooth(Math.min(1, Math.min(k, 1 - k) * 10 * sp.turns));
+          this.put(rig, { ...rig.at, heading: sp.from + turned, state: "walk", gait: 0, walked: sp.gait0 + (turned * TURN_GAIT) / SPIN_STRIDE, stride: SPIN_STRIDE * ends, ahead: 0, twist: (SPIN_STRIDE / TURN_GAIT) * ends });
         }
       }
       rig.pet.tick?.(now, this.motion);

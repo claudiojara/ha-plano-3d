@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Box, RoomSpec } from "../src/room";
 import { GENERIC_ROOM } from "../src/room-config";
-import { bodyGap, seatLanes, type Body } from "../src/resident-company";
+import { bodyGap, plan, seatLanes, trackOf, type Body } from "../src/resident-company";
 import { ResidentsLayer } from "../src/residents-scene";
 import { route, type Resident, type Spot } from "../src/residents";
 
@@ -187,6 +187,20 @@ describe("two residents and the sofa", () => {
     expect(w.done.cat).toBe(1);
   });
 
+  it("both turning round up there: one after the other when there is no room for both at once", async () => {
+    for (const late of [120, 400, 700, 1100]) {
+      const w = new World({ big: { ...sofa(), x: 2.5 }, cat: { ...sofa(), x: 3 } });
+      const spun: string[] = [];
+      void w.l.command("big", { spin: 2 }, true, w.t).then(() => spun.push("big"));
+      w.run(late);
+      void w.l.command("cat", { spin: 2 }, true, w.t).then(() => spun.push("cat"));
+      w.run(12000);
+      await Promise.resolve();
+      expect(w.min, `${late} ms later`).toBeGreaterThan(0);
+      expect(spun.sort()).toEqual(["big", "cat"]);
+    }
+  });
+
   it("without motion they still appear side by side", () => {
     const w = new World({ big: floor(2, 1.3), cat: floor(4, 1.3) });
     w.send("big", sofa(), false);
@@ -247,6 +261,30 @@ describe("two residents on the floor", () => {
     expect(w.at("big").x).toBeGreaterThan(6);
   });
 
+  it("round somebody at rest, from anywhere to anywhere: not even with its tail or its nose where it turns", () => {
+    const at = [floor(0.7, 2.6), floor(0.7, 0.7), floor(2.2, 1.5), floor(4, 1.5), floor(5.2, 0.8), floor(5.2, 2.8), floor(7.4, 0.6), floor(7.4, 2.7)];
+    const bad: string[] = [];
+    for (const lying of ["sit", "sleep"] as const)
+      for (const who of at)
+        for (const from of at)
+          for (const to of at) {
+            if (new Set([who, from, to]).size < 3) continue;
+            const p = plan({ room: ROOM, size: SIZE.big, from, to, now: 0, rise: 0, others: [trackOf(SIZE.cat, { ...who, pose: lying, heading: 0.4 })] });
+            if (p.meets) bad.push(`${from.x},${from.y} > ${to.x},${to.y} by ${who.x},${who.y} ${lying}`);
+          }
+    expect(bad).toEqual([]);
+  });
+
+  it("does not get to a corner first when somebody will then shut it in", () => {
+    // a dead end, only as wide as one of them; the other one is on its way to its mouth
+    const room: RoomSpec = { ...ROOM, climbs: [], furniture: [{ name: "wall", finish: "wood", boxes: [[5.6, 8, 0, 2.55, 0, 1]] }] as RoomSpec["furniture"] };
+    const [cat, far] = [floor(1, 2.87), floor(3, 1)];
+    const way = route(room, cat, floor(6.6, 2.87));
+    const p = plan({ room, size: SIZE.big, from: far, to: floor(7.5, 2.87), now: 0, rise: 0, others: [trackOf(SIZE.cat, cat, { way, start: 0, to: floor(6.6, 2.87) })] });
+    expect(p.meets).toBe(0);
+    expect(p.to.x).toBeLessThan(6.6);
+  });
+
   it("a new list starts apart too", () => {
     expect(new World({ big: floor(3, 1.4), cat: floor(3.1, 1.4) }).gap()).toBeGreaterThan(0.02);
   });
@@ -281,7 +319,7 @@ describe("any orders at any time", () => {
 });
 
 describe("a resident on its own", () => {
-  it("walks exactly the ways it always walked, from the moment it is told", () => {
+  it("walks straight there from the moment it is told, whatever company would do", () => {
     const spots = [floor(1, 1.2), sofa(), floor(4.5, 1.5), perch, foot, floor(7, 2.5), sofa("sleep"), floor(2.2, 0.8)];
     for (const from of spots)
       for (const to of spots) {
@@ -291,9 +329,9 @@ describe("a resident on its own", () => {
         l.go("big", to, true, 1000);
         const walk = (l as unknown as { rigs: Map<string, { walk?: Record<string, unknown> }> }).rigs.get("big")!.walk;
         if (!walk) continue;
-        const { start, ms, to: end, rested, ...way } = walk;
+        const { start, ms, to: end, rested, gait0, ...way } = walk;
         expect(way).toEqual(route(ROOM, from, to));
-        expect({ start, end, rested }).toEqual({ start: 1000, end: to, rested: true });
+        expect({ start, end, rested, gait0 }).toEqual({ start: 1000, end: to, rested: true, gait0: 0 });
         expect(ms).toBeCloseTo((way as { segMs: number[] }).segMs.reduce((a, b) => a + b, 0));
       }
   });

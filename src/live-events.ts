@@ -6,7 +6,7 @@
  * swing, tail wag) and a sit pose. Which games and pets exist comes from the `live:` config.
  */
 import { leapPose, leapRoot, type LeapAt } from "./leap";
-import { AdditiveBlending, Group, Object3D, Sprite, SpriteMaterial, type Texture } from "three";
+import { AdditiveBlending, Group, Object3D, Sprite, SpriteMaterial, Vector3, type Texture } from "three";
 import type { RoomSpec } from "./room";
 import { petPose, type GameModel, type LiveEvent, type PetModel } from "./live-mode";
 import type { Part } from "./printer";
@@ -266,6 +266,13 @@ export interface PetPoseIn {
   leap?: LeapAt;
   /** how long its steps are, 0 (standing) .. 1 (default) */
   stride?: number;
+  /**
+   * its gait as ground covered (m; resident-motion.ts) instead of `gait`: each paw stays where it is put while the body
+   * goes `ahead` metres and turns `twist` radians over it for each metre of it
+   */
+  walked?: number;
+  ahead?: number;
+  twist?: number;
   /** on its way between standing (0) and `sit` (1), whatever its state */
   sitting?: number;
 }
@@ -275,6 +282,21 @@ export interface PetModel3D {
   /** places it; `t` (ms) only moves the tail while walking or sitting in a Modo vivo event */
   place(p: PetPoseIn, t?: number): void;
   dispose(): void;
+}
+
+const ANKLE = new Vector3();
+/** How far a planted paw goes back from under its hip at the end of a step, as part of the leg's length, and how high it comes forward. */
+const STEP_REACH = 0.55;
+const STEP_LIFT = 0.28;
+
+/**
+ * Where a paw is from under its hip (m, `reach` at the ends of a step): half of the time planted, going back as evenly
+ * as the body goes on (`e`: how much gait it is from the middle of the step), half of it coming forward in the air.
+ */
+function paw(walked: number, reach: number, other: boolean): { e: number; lift: number } {
+  const c = walked / (4 * reach) + (other ? 0.5 : 0);
+  const k = (c - Math.floor(c)) * 2;
+  return k < 1 ? { e: reach * (2 * k - 1), lift: 0 } : { e: reach * Math.cos(Math.PI * (k - 1)), lift: Math.sin(Math.PI * (k - 1)) };
 }
 
 const hex = (rgb: [number, number, number]) => (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
@@ -298,6 +320,7 @@ export function buildPet(model: PetModel, world: (x: number, y: number, z: numbe
     leg.group.position.set(...hip);
     root.add(leg.group);
     disposers.push(() => leg.dispose());
+    leg.group.children[1]?.rotation.reorder("ZYX");
     return leg.group;
   });
   const tail = buildParts(spec.tail.parts.map((p) => ({ ...p, color: tint(p.color) })));
@@ -338,9 +361,25 @@ export function buildPet(model: PetModel, world: (x: number, y: number, z: numbe
       const hindLeg = i >= 2;
       const r = hindLeg ? back : front;
       g.visible = !sleep;
+      const flat = g.children[1]; // the paw keeps level about its ankle
       const swing = l ? r.swing : Math.sin(p.gait + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.55 * (p.stride ?? 1);
       g.rotation.x = sleep ? 0 : swing * up + (hindLeg ? -1.3 : 0.15) * sit;
+      g.rotation.z = 0;
       g.scale.y = 1 - (1 - r.fold) * up;
+      if (p.walked !== undefined && p.state === "walk" && !l) {
+        const h = spec.leg.h;
+        const s = paw(p.walked, h * STEP_REACH, i === 1 || i === 2);
+        const [ahead, twist] = [(p.ahead ?? 1) * up, (p.twist ?? 0) * up];
+        const back = Math.max(-0.7 * h, Math.min(0.7 * h, s.e * (ahead + twist * spec.hips[i][0])));
+        const side = Math.max(-0.5 * h, Math.min(0.5 * h, s.e * twist * spec.hips[i][2]));
+        const down = h * (1 - STEP_LIFT * s.lift * Math.min(1, ahead + Math.abs(twist) * 0.1));
+        const [lean, tilt] = [Math.atan2(back, down), Math.atan2(side, Math.hypot(back, down))];
+        g.rotation.x = lean + (hindLeg ? -1.3 : 0.15) * sit;
+        g.rotation.z = tilt;
+        g.scale.y = Math.hypot(back, side, down) / h;
+        flat?.rotation.set(-lean, 0, -tilt);
+      } else flat?.rotation.set(0, 0, 0);
+      flat?.position.set(0, -spec.leg.h, 0).sub(ANKLE.set(0, -spec.leg.h, 0).applyEuler(flat.rotation));
       g.position.y = spec.hips[i][1] - r.drop * up - (hindLeg ? spec.leg.h * 0.45 * sit : 0);
     });
     tail.group.position.set(spec.tail.at[0], spec.tail.at[1] - (sleep ? spec.leg.h * 0.8 : 0) - drop + spec.tail.at[2] * Math.sin(slope), spec.tail.at[2]);
