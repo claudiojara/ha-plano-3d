@@ -1,7 +1,7 @@
 /**
  * A resident's panel (tap a pet in the room): send it to a place of the house (up a pet ladder onto the sofa too),
  * give it an order (stroll, turn round, sit, lie down, get up, climb up / get down, wag, look around, laugh, yawn, cuddle up with its ears
- * back, hop) or build a program, steps that run one after
+ * back, hop, pass gas and dislike the smell) or build a program, steps that run one after
  * another (and again and again with «Repetir», for half an hour at most). While it obeys, the states do not move
  * it; it goes back to what they say ten minutes after the last order ends, or at once with «Que haga lo suyo».
  *
@@ -15,7 +15,7 @@ import { freeSpot, homePoint, obstacles, restSpot, type Spot, type XY } from "./
 /** An order to the 3D resident (residents-scene.ts); the promise of each settles when it is done. */
 export type ResidentCommand = { go: Spot } | { spin: number } | { perform: string; loops?: number; ms?: number } | { sit: boolean };
 
-export type ActId = "stroll" | "spin" | "sit" | "lie" | "up" | "climb" | "down" | "wag" | "look" | "laugh" | "yawn" | "cuddle" | "hop";
+export type ActId = "stroll" | "spin" | "sit" | "lie" | "up" | "climb" | "down" | "wag" | "look" | "laugh" | "yawn" | "cuddle" | "hop" | "gas";
 
 export interface ActDef {
   id: ActId;
@@ -40,6 +40,7 @@ export const ACTS: readonly ActDef[] = [
   { id: "yawn", icon: "mdi:sleep", clips: ["yawn"] },
   { id: "cuddle", icon: "mdi:heart-outline", clips: ["cuddle"] },
   { id: "hop", icon: "mdi:rabbit", clips: ["hop"] },
+  { id: "gas", icon: "mdi:weather-windy", clips: ["gas"] },
 ];
 
 /** How many times an order's clip plays. */

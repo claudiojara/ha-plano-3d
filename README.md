@@ -1484,7 +1484,7 @@ más separado de los demás, en proporción), se apoya en el piso y gira hacia d
 lugar, la tarjeta lo mueve; avanza con el camino recorrido: 4 s de clip por metro, es decir, 2,2× a 0,55 m/s, así que las
 patas quedan fijas si el clip a velocidad normal corresponde a 0,25 m/s con el `size` usado), y en reposo una pose quieta
 (el primer cuadro de `idle`) con un gesto corto cada 5–14 s: `wag`, `idle`, `laugh`, `yawn`, `look` (mira a los lados),
-`cuddle` (regalonea: orejas atrás, frotando la cabeza), `hop` (un saltito) o `sit` (este, unos segundos). Con todo apagado se echa (`lie_down`, sin loop) y duerme (`sleep`, quieta, con una respiración cada 12–22 s);
+`cuddle` (regalonea: orejas atrás, frotando la cabeza), `hop` (un saltito) o `sit` (este, unos segundos). `gas` (cascabelear) solo se hace a pedido, desde su panel. Con todo apagado se echa (`lie_down`, sin loop) y duerme (`sleep`, quieta, con una respiración cada 12–22 s);
 al despertar se para con `lie_down` al revés. Solo se dibuja mientras corre uno de esos clips (un temporizador avisa el
 siguiente gesto); sin movimiento queda en la pose de su estado. Cada clip debería mover los mismos huesos (los que no
 mueve quedan como los dejó el anterior). Tripo hace el esqueleto de un cuadrúpedo y su caminar
@@ -1513,7 +1513,8 @@ lectores de pantalla). Tiene tres partes:
 - **Acciones**: pasear (tres puntos libres de la sala y de vuelta), dar vueltas (dos, en el lugar), sentarse,
   acostarse, levantarse, subirse y bajarse (con `room.climbs`: al primer lugar en alto y al pie de su escalera),
   mover la colita (`wag`), mover la cabeza (`look`, o `idle` si no lo trae), reírse (`laugh`),
-  bostezar (`yawn`), regalonear (`cuddle`, las orejas hacia atrás) y dar saltitos (`hop`, tres). Las que dependen de un clip solo aparecen si su modelo lo trae; el modelo de cajitas camina, da
+  bostezar (`yawn`), regalonear (`cuddle`, las orejas hacia atrás), dar saltitos (`hop`, tres) y cascabelear (`gas`: se le escapa un gas, lo huele y
+  sacude la cabeza). Las que dependen de un clip solo aparecen si su modelo lo trae; el modelo de cajitas camina, da
   vueltas, se sienta y se acuesta.
 - **Programa**: con «Programar» encendido, tocar lugares y acciones los suma en orden (hasta 12 pasos).
   «Ejecutar» los hace uno tras otro; con «Repetir» vuelve a empezar, durante media hora como máximo. El programa queda

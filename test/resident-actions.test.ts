@@ -4,6 +4,7 @@ import { homePoint, isFree, type Spot } from "../src/residents";
 import { GENERIC_ROOM } from "../src/room-config";
 import { EXAMPLE_HOME } from "../src/examples/example-home";
 import { resolvePresence } from "../src/presence";
+import { t } from "../src/i18n";
 
 const PRESENCE = resolvePresence(EXAMPLE_HOME.presence);
 
@@ -16,7 +17,7 @@ const seq = (seed = 1) => {
 describe("resident orders", () => {
   it("a built-in look does the moving and resting ones; an own model also its clips", () => {
     expect(actsFor([]).map((a) => a.id)).toEqual(["stroll", "spin", "sit", "lie", "up"]);
-    expect(actsFor(["walk", "idle", "wag", "laugh", "yawn", "cuddle", "hop", "sit", "lie_down", "sleep"]).map((a) => a.id)).toEqual(ACTS.filter((a) => !a.climb).map((a) => a.id));
+    expect(actsFor(["walk", "idle", "wag", "laugh", "yawn", "cuddle", "hop", "gas", "sit", "lie_down", "sleep"]).map((a) => a.id)).toEqual(ACTS.filter((a) => !a.climb).map((a) => a.id));
     // climbing up and getting down: only with a place up high
     expect(actsFor([], true).map((a) => a.id)).toEqual(["stroll", "spin", "sit", "lie", "up", "climb", "down"]);
     // cuddling up and hops: only with their own clips
@@ -24,6 +25,15 @@ describe("resident orders", () => {
     // looking around: its own clip, or idle
     expect(actsFor(["idle"]).some((a) => a.id === "look")).toBe(true);
     expect(actsFor(["wag"]).some((a) => a.id === "look")).toBe(false);
+  });
+
+  it("passing gas: only a model that brings the clip can, by itself or in a program", () => {
+    const all = ["walk", "idle", "wag", "look", "cuddle", "hop", "sit", "lie_down", "sleep", "jump_up", "jump_down"];
+    expect(actsFor(all).some((a) => a.id === "gas")).toBe(false);
+    expect(actsFor([]).some((a) => a.id === "gas")).toBe(false);
+    expect(actsFor([...all, "gas"]).some((a) => a.id === "gas")).toBe(true);
+    expect(parseProgram({ steps: [{ act: "lie" }, { act: "gas" }], repeat: false })).toEqual({ steps: [{ act: "lie" }, { act: "gas" }], repeat: false });
+    expect([t("es", "resident.act_gas"), t("en", "resident.act_gas")]).toEqual(["Cascabelear", "Pass gas"]);
   });
 });
 
@@ -129,6 +139,9 @@ describe("resident programs", () => {
     const sit = fake(awake);
     await runStep({ act: "sit" }, sit.driver, ctx());
     expect(sit.log).toEqual([{ sit: true }, { perform: "sit" }]);
+    const gas = fake(asleep, ["idle", "gas"]);
+    await runStep({ act: "gas" }, gas.driver, ctx());
+    expect(gas.log).toEqual([{ go: awake }, { sit: false }, { perform: "gas", loops: 1 }]);
     const wag = fake(asleep);
     await runStep({ act: "wag" }, wag.driver, ctx());
     expect(wag.log).toEqual([{ go: awake }, { sit: false }, { perform: "wag", loops: 2 }]);

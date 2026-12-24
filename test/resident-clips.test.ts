@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ClipPlayer, hasResidentClips, pickFidget, restGapMs } from "../src/resident-clips";
 
 // each clip moves bone "b" to its own x, so the pose shows which clip is on
-const X: Record<string, number> = { walk: 1, idle: 2, wag: 3, laugh: 4, yawn: 5, sit: 6, lie_down: 7, sleep: 8, look: 9 };
+const X: Record<string, number> = { walk: 1, idle: 2, wag: 3, laugh: 4, yawn: 5, sit: 6, lie_down: 7, sleep: 8, look: 9, gas: 10 };
 const clip = (name: string, secs = 1) => new AnimationClip(name, secs, [new VectorKeyframeTrack("b.position", [0, secs], [X[name], 0, 0, X[name], 0, 0])]);
 
 function model(names = Object.keys(X)) {
@@ -31,6 +31,9 @@ describe("resident clips", () => {
     expect(pickFidget(() => true, 0.999)?.clip).toBe("sit");
     expect(pickFidget((c) => c === "yawn", 0.5)?.clip).toBe("yawn");
     expect(pickFidget(() => false, 0.5)).toBeUndefined();
+    // passing gas is only done when told to
+    for (let r = 0; r < 1; r += 0.01) expect(pickFidget(() => true, r)?.clip).not.toBe("gas");
+    expect(pickFidget((c) => c === "gas", 0.5)).toBeUndefined();
     expect(restGapMs("rest", 0)).toBeLessThan(restGapMs("sleep", 0));
   });
 
@@ -112,6 +115,11 @@ describe("resident clips: orders from the panel", () => {
     expect(p.acting).toBe(false);
     expect(m.b.position.x).toBeCloseTo(X.idle);
     expect(p.perform("fly")).toBe(false);
+    expect(p.perform("gas")).toBe(true);
+    run(p, 2033, 2500);
+    expect(m.b.position.x).toBeCloseTo(X.gas);
+    run(p, 2533, 4000);
+    expect(p.acting).toBe(false);
   });
 
   it("an order to a sleeping resident waits until the card wakes it; then it gets up and does it", () => {
