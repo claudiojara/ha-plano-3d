@@ -55,7 +55,8 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { FILL_COLORS } from "./daylight";
-import { approach, CloseCamera, closeLimits, dirOf, entryPose, sharpLevels, Sharpness, toOrbit, type CloseEnv, type Orbit, type Solid } from "./close-up";
+import { lightThere, watchLevel } from "./watch-light";
+import { approach, CloseCamera, closeLimits, dirOf, entryPose, pieces, sharpLevels, Sharpness, toOrbit, type CloseEnv, type Orbit, type Solid } from "./close-up";
 import { orbitSpeed } from "./orbit";
 import { markerOpacity } from "./markers";
 import { buildFigure, buildParts, type PrintJob } from "./printer-scene";
@@ -116,7 +117,7 @@ const VIEW_MIN = 3;
 const NEAR = 0.1;
 /** «Ver de cerca»: the near plane, and how far up the camera starts (rad) */
 const CLOSE_NEAR = 0.02;
-const CLOSE_EL = 0.28;
+const CLOSE_EL = 0.2;
 /** flatter than this (m) a piece on the floor is not in the camera's way */
 const FLAT = 0.06;
 /** experimental pixel style: thin poles and rods get at least this much thicker, so they survive the low resolution */
@@ -612,6 +613,8 @@ export class SalonScene {
     sharp: Sharpness;
     saved: { pos: Vector3; target: Vector3; moved: boolean; top: boolean; fov: number; topSaved?: { pos: Vector3; target: Vector3; moved: boolean } };
   };
+  private softAt = 0;
+  private softStill = false;
   /** the camera is not beside a resident any more (asked to, or because something else took it) */
   onCloseEnd?: () => void;
   private coarse = false;
@@ -1915,7 +1918,7 @@ export class SalonScene {
       phase: "in",
       cam: new CloseCamera(f.body, f.face, limits),
       env,
-      want: entryPose(f.body, f.face, f.gaze, viewer, at, { ...env, wide: limits.wide[0] }),
+      want: entryPose(f.body, f.face, f.gaze, viewer, at, { ...env, wide: limits.wide[0], need: 0.88, others: this.residents?.others(id) }),
       pose: from,
       from,
       start: this.now(),
@@ -1924,6 +1927,7 @@ export class SalonScene {
       sharp: this.sharpness(),
       saved,
     };
+    if (this.close.want.dist < limits.body * 0.99) this.close.cam.meant(limits.body);
     this.userMoved = true;
     this.controls.enablePan = false;
     this.controls.zoomToCursor = false;
@@ -1994,6 +1998,7 @@ export class SalonScene {
     this.stopInertia();
     if (!told) this.setPose(c.pose);
     this.close = undefined;
+    this.softStill = c.reduced;
     this.controls.enablePan = this.controls.enableRotate = this.controls.enableZoom = true;
     this.controls.zoomToCursor = true;
     // (minDistance: once whatever moves the camera now has taken it away, see tick)
@@ -2046,9 +2051,13 @@ export class SalonScene {
       box.setFromObject(m);
       const { min: a, max: b } = box;
       if (box.isEmpty() || b.y < FLAT || b.x - a.x > this.L * 0.6 || b.z - a.z > this.D * 0.6) continue;
-      // (they are round, most of them: the corners of their box are empty)
-      const [rx, rz] = [(b.x - a.x) * 0.1, (b.z - a.z) * 0.1];
-      solids.push([a.x + rx, a.y, a.z + rz, b.x - rx, b.y, b.z - rz]);
+      const g = (m as InstancedMesh).isInstancedMesh ? undefined : m.geometry;
+      if (!g?.attributes.position) {
+        solids.push([a.x, a.y, a.z, b.x, b.y, b.z]);
+        continue;
+      }
+      const at = (g.attributes.position as BufferAttribute).clone().applyMatrix4(m.matrixWorld);
+      solids.push(...pieces(at.array, g.index?.array).filter((p) => p[4] > FLAT));
     }
     return { room: [-this.L / 2, 0, -this.D / 2, this.L / 2, this.H, this.D / 2], solids, min };
   }
@@ -2077,8 +2086,9 @@ export class SalonScene {
     this.controls.update();
     this.readWant();
     // its face, not its back (without motion only the angle it starts from is chosen)
-    if (c.phase === "on" && !c.reduced) c.want = c.cam.turn(c.want, f, dt, c.env);
-    const at = c.cam.update(f.body, f.face, c.want, dt, c.env, c.reduced, f.ahead);
+    const env = { ...c.env, others: this.residents!.others(c.id) };
+    if (c.phase === "on" && !c.reduced) c.want = c.cam.turn(c.want, f, dt, env);
+    const at = c.cam.update(f.body, f.face, c.want, dt, env, c.reduced, f.ahead);
     const was = c.pose;
     c.pose = { pos: at.pos, target: at.target, fov: this.baseFov };
     if (c.phase === "in" && k < 1) {
@@ -2090,6 +2100,24 @@ export class SalonScene {
     c.phase = "on";
     this.setPose(c.pose);
     return at.moving || Math.hypot(...at.pos.map((v, i) => v - was.pos[i])) > 1e-5;
+  }
+
+  /** The soft light on the resident looked at (watch-light.ts), for the light there is where it is. True while it changes. */
+  private updateSoftLight(now: number): boolean {
+    if (!this.residents) return false;
+    const c = this.close;
+    const f = c && c.phase !== "out" ? this.residents.focus(c.id) : undefined;
+    const dt = Math.max(0.001, Math.min(0.1, (now - this.softAt) / 1000));
+    this.softAt = now;
+    let level = 0;
+    if (f) {
+      const lum = (l: { color: Color }) => 0.2126 * l.color.r + 0.7152 * l.color.g + 0.0722 * l.color.b;
+      const lamps = [...this.rigs.values()].flatMap(({ point: p }) => (p.intensity > 0 ? [{ pos: p.position.toArray() as Vec3, power: p.intensity * lum(p), reach: p.distance }] : []));
+      const fill = { sky: this.hemi.intensity * lum(this.hemi), ground: this.hemi.intensity * lum({ color: this.hemi.groundColor }) };
+      // (in steps: what a flickering lamp does is not worth a frame)
+      level = Math.round(watchLevel(lightThere(f.body, fill, lamps), this.day) * 50) / 50;
+    }
+    return this.residents.watch(f ? c!.id : undefined, level, dt, c?.reduced ?? this.softStill);
   }
 
   /** What the fingers have made of the viewer's pose. */
@@ -3110,10 +3138,11 @@ export class SalonScene {
     const alerts = this.updateAlerts(this.now());
     if (this.updateFrame(this.now())) animating = true;
     const moved = this.close ? this.updateClose(this.now()) : this.controls.update();
+    const soft = this.updateSoftLight(this.now());
     const fading = this.updateWalls();
     this.syncAmbienceLights();
     const amb = this.animateAmbience(this.now());
-    if (moved || fading || animating || alerts.draw || amb.drew || view.draw || fades.draw || bursts.draw || devs.draw || halos || sleigh.draw || deer || printing.draw || tvf.draw || lvf.draw || res.draw || this.dirty) {
+    if (moved || fading || animating || alerts.draw || amb.drew || view.draw || fades.draw || bursts.draw || devs.draw || halos || sleigh.draw || deer || printing.draw || tvf.draw || lvf.draw || res.draw || soft || this.dirty) {
       this.dirty = false;
       if (this.pixel) {
         this.pixel.render(this.renderer, this.scene, this.camera);
@@ -3133,7 +3162,7 @@ export class SalonScene {
     }
     if (this.close && this.close.phase !== "out") this.closeRest();
     if (this.continuous) this.dirty = true;
-    if (this.continuous || moved || fading || animating || alerts.keep || amb.animating || view.keep || fades.keep || bursts.keep || devs.keep || sleigh.keep || printing.keep || tvf.keep || lvf.keep || res.keep || (this.autoRotate && this.controls.autoRotate)) this.schedule();
+    if (this.continuous || moved || fading || animating || alerts.keep || amb.animating || view.keep || fades.keep || bursts.keep || devs.keep || sleigh.keep || printing.keep || tvf.keep || lvf.keep || res.keep || soft || (this.autoRotate && this.controls.autoRotate)) this.schedule();
     if (!this.raf) this.lastTick = undefined; // the pause until the next frame is not a slow one
   };
 

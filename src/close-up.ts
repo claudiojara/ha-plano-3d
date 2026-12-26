@@ -6,10 +6,11 @@
  *   body to the face, looking at one or the other as the viewer pinches (blendFocus).
  * - The viewer's angle and distance (`want`) are theirs: they never turn with the resident. The camera follows where
  *   it is, a little behind, so corners and leaps do not jerk it (Follower).
- * - It starts before its face, and goes round to it, slowly, when the resident settles with its back turned (frontPose,
+ * - It starts before its face, near the height of its eyes, and goes round to it, slowly, when the resident settles with its back turned (frontPose,
  *   CloseCamera.turn), unless the viewer has turned the camera since the last order.
  * - When a wall or a piece of furniture is in the way the camera comes nearer, or looks from a bit higher or from
- *   another side (solve), smoothly, and goes back when the way is clear. Other residents are not in the way.
+ *   another side (solve), smoothly, and goes back when the way is clear. So does another resident that stays there;
+ *   one that only passes by does not, but it never walks through the camera.
  * - Sharpness: more pixels while close, given back when the frames get slow.
  */
 import { easeInOutCubic, type CameraPose, type Vec3 } from "./camera-path";
@@ -32,6 +33,19 @@ export interface CloseEnv {
   min: number;
   /** half the width of what has to be in sight (m); omitted: a point */
   wide?: number;
+  /** the part of the distance below which too much of it is out of the picture (NEAR_ENOUGH when omitted) */
+  need?: number;
+  /** the other residents */
+  others?: readonly Other[];
+}
+
+/** Another resident: in the way once it stays somewhere. */
+export interface Other {
+  id: string;
+  /** its body, in a few boxes along it */
+  boxes: readonly Solid[];
+  /** not on its way anywhere */
+  settled: boolean;
 }
 
 const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -186,6 +200,31 @@ function wallAt(from: Vec3, dir: Vec3, room: Solid): number {
   return out && out[1] > 0 ? out[1] : 0;
 }
 
+/** A piece of something big is about this wide (m). */
+const PIECE = 0.3;
+
+/**
+ * What a mesh takes up, in pieces: the things merged in it (the gifts round a tree) may be few and far apart, and the
+ * box round them all, empty. `pos`: its vertices in the world, x y z; each triangle goes with the ones near it.
+ */
+export function pieces(pos: ArrayLike<number>, index?: ArrayLike<number>): Solid[] {
+  const cells = new Map<string, number[]>();
+  const n = index ? index.length : pos.length / 3;
+  for (let i = 0; i + 2 < n; i += 3) {
+    const v = [i, i + 1, i + 2].map((k) => (index ? index[k] : k) * 3);
+    const mid = [0, 1, 2].map((a) => (pos[v[0] + a] + pos[v[1] + a] + pos[v[2] + a]) / 3);
+    const key = mid.map((m) => Math.floor(m / PIECE)).join();
+    let b = cells.get(key);
+    if (!b) cells.set(key, (b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]));
+    for (const k of v)
+      for (let a = 0; a < 3; a++) {
+        b[a] = Math.min(b[a], pos[k + a]);
+        b[a + 3] = Math.max(b[a + 3], pos[k + a]);
+      }
+  }
+  return [...cells.values()] as unknown as Solid[];
+}
+
 /** How the camera leaves the viewer's own pose so as to see the resident: turned, raised and nearer. */
 export interface Detour {
   dAz: number;
@@ -196,6 +235,31 @@ export interface Detour {
 
 /** Coming nearer down to this part of the distance is better than looking from elsewhere. */
 const NEAR_ENOUGH = 0.72;
+/** Looking at the whole body: nearer than this, part of it is out of the picture. */
+const WHOLE = 0.88;
+/** and that costs this, for as near as NEAR_ENOUGH (less if less) */
+const CROP_COST = 1.3;
+
+/** The others that stay are like furniture. */
+function among(env: CloseEnv, stays: (o: Other) => boolean = (o) => o.settled): CloseEnv {
+  if (!env.others?.length) return env;
+  return { ...env, solids: [...env.solids, ...env.others.filter(stays).flatMap((o) => o.boxes.map(soft))] };
+}
+
+/** Fur gives way: seen past it with no room to spare (clearance adds PAD). */
+function soft(b: Solid): Solid {
+  const [x, z] = [Math.min(PAD, (b[3] - b[0]) / 2.5), Math.min(PAD, (b[5] - b[2]) / 2.5)];
+  return [b[0] + x, b[1], b[2] + z, b[3] - x, b[4] - PAD, b[5] - z];
+}
+
+/** What coming as near as `f` costs, wanting `dist`: nothing down to `need`, a crop below, and hidden beyond that. */
+function nearCost(f: number, dist: number, env: CloseEnv): number {
+  const need = Math.min(dist, Math.max(env.min, dist * (env.need ?? NEAR_ENOUGH)));
+  if (f >= need) return 0;
+  const least = Math.min(need, Math.max(env.min, dist * NEAR_ENOUGH));
+  return f >= least ? (CROP_COST * (need - f)) / Math.max(1e-6, need - least) : CROP_COST + HIDDEN_COST * (1 + (least - f) / least);
+}
+
 /** What each thing is worth, in radians turned: the resident hidden, a part of it hidden (there are PARTS), passing through a piece on the way. */
 const HIDDEN_COST = 5;
 /** Points of it that should be in sight as well as its middle: across and up, in halves of its width. */
@@ -216,7 +280,7 @@ const STEP = 10 * RAD;
  * the camera is on.
  */
 export function solve(focus: Vec3, want: Orbit, env: CloseEnv, o: { now?: Detour; ahead?: readonly Vec3[] } = {}): Detour {
-  const need = Math.min(want.dist, Math.max(env.min, want.dist * NEAR_ENOUGH));
+  const need = Math.min(want.dist, Math.max(env.min, want.dist * (env.need ?? NEAR_ENOUGH)));
   const ahead = o.ahead ?? [];
   const now = o.now ?? { dAz: 0, dEl: 0, short: 0 };
   const away = Math.abs(now.dAz) > 0.02 || Math.abs(now.dEl) > 0.02;
@@ -231,7 +295,7 @@ export function solve(focus: Vec3, want: Orbit, env: CloseEnv, o: { now?: Detour
     const az = want.az + dAz;
     const dir = dirOf(az, want.el + dEl);
     const f = clearance(focus, dir, want.dist, env);
-    if (f < need) c += HIDDEN_COST * (1 + (need - f) / need);
+    c += nearCost(f, want.dist, env);
     if (c >= cost) return;
     const sides = (at: Vec3, w: number) => {
       const h = env.wide;
@@ -272,31 +336,36 @@ export function solve(focus: Vec3, want: Orbit, env: CloseEnv, o: { now?: Detour
 /** Seen from further to the side of its face than this, it is worth going round; and only to where it is seen better by this much. */
 const FACE_OUT = 58 * RAD;
 const FACE_GAIN = 18 * RAD;
-/** A view of the face is at most this far to its side; up to FACE_FULL all are as good. */
+/** A view of the face is at most this far to its side; up to FACE_FULL all are as good. Beyond, a low one is still better than one from above. */
 const FACE_SIDE = 70 * RAD;
+const SIDE_MORE_COST = 1;
 const FACE_FULL = 35 * RAD;
-/** From higher than this the face is not seen well. */
-const FACE_UP = 26 * RAD;
+/** Near the height of its eyes; from there up to FACE_LOW all is as good, and what is higher costs. */
+const FACE_EL = 8 * RAD;
+const FACE_LOW = 18 * RAD;
+/** A detour that has left the camera higher than this is worth undoing. */
+const FACE_HIGH = 27 * RAD;
 /** What each thing is worth, in radians to the side of the face: turning, going higher, a part of it hidden, a piece on the way. */
-const TURN_COST = 0.3;
-const HIGHER_COST = 0.9;
+const TURN_COST = 0.2;
+const HIGHER_COST = 3;
 const PART_COST = 0.8;
 const PASS_COST = 0.5;
-const NEARER_COST = 1;
+const NEARER_COST = 8;
 
 /** How far (rad) a camera at `o` is from being right in front of a face that looks towards `gaze`. */
 const offFace = (o: { az: number; el: number }, gaze: number) => Math.acos(Math.max(-1, Math.min(1, Math.cos(o.el) * Math.cos(o.az - gaze))));
 
 /**
- * The view of its face, from the front or three quarters, that is free of walls and furniture and nearest to `from`
+ * The view of its face, from the front or three quarters (or else from its side), that is free of walls and furniture and nearest to `from`
  * (az goes on from there, so it says which way round), from a bit nearer if there is no room; undefined when there is
  * none. `gaze`: the way it looks.
  */
-export function frontPose(focus: Vec3, face: Vec3, gaze: number, from: Orbit, env: CloseEnv): Orbit | undefined {
+export function frontPose(focus: Vec3, face: Vec3, gaze: number, from: Orbit, all: CloseEnv): Orbit | undefined {
+  const env = among(all);
   let best: { pose: Orbit; cost: number } | undefined;
   for (const k of NEARER) {
     const dist = Math.max(Math.min(env.min, from.dist), from.dist * k);
-    best = frontAt(focus, face, gaze, { ...from, dist }, env.wide ? { ...env, wide: env.wide * k } : env, (1 - k) * NEARER_COST, best?.cost) ?? best;
+    best = frontAt(focus, face, gaze, { ...from, dist }, { ...env, wide: env.wide && env.wide * k, need: k < 1 ? NEAR_ENOUGH : env.need }, (1 - k) * NEARER_COST, best?.cost) ?? best;
   }
   return best?.pose;
 }
@@ -304,23 +373,21 @@ export function frontPose(focus: Vec3, face: Vec3, gaze: number, from: Orbit, en
 /** The best one at a distance, if it costs less than `cost` (it starts at `more`). */
 function frontAt(focus: Vec3, face: Vec3, gaze: number, from: Orbit, env: CloseEnv, more: number, cost = Infinity): { pose: Orbit; cost: number } | undefined {
   const { dist } = from;
-  const need = Math.min(dist, Math.max(env.min, dist * NEAR_ENOUGH));
-  const el0 = Math.min(from.el, FACE_UP);
+  const need = Math.min(dist, Math.max(env.min, dist * (env.need ?? NEAR_ENOUGH)));
   let best: Orbit | undefined;
-  for (let i = 0; i <= 3; i++)
-    for (let j = -7; j <= 7; j++) {
+  for (let i = 0; i <= 5; i++)
+    for (let j = -12; j <= 12; j++) {
       const off = j * STEP;
-      const el = el0 + i * STEP;
-      if (offFace({ az: off, el }, 0) > FACE_SIDE + 1e-6) continue;
+      const el = FACE_EL + i * STEP;
       const near = wrap(gaze + off - from.az);
-      const base = more + Math.max(0, Math.abs(off) - FACE_FULL) + i * STEP * HIGHER_COST;
+      const base = more + Math.max(0, Math.abs(off) - FACE_FULL) + Math.max(0, Math.abs(off) - FACE_SIDE) * SIDE_MORE_COST + Math.max(0, el - FACE_LOW) * HIGHER_COST;
       if (base + Math.abs(near) * TURN_COST >= cost) continue;
       const az = gaze + off;
       const dir = dirOf(az, el);
       if (clearance(focus, dir, need, env) < need || clearance(face, dir, need, env) < need) continue;
       const h = env.wide;
       const hidden = h ? PARTS.filter(([x, y]) => clearance([focus[0] - Math.sin(az) * x * h, focus[1] + y * h, focus[2] + Math.cos(az) * x * h], dir, need, env) < need).length : 0;
-      if (hidden > 1) continue;
+      if (hidden > 2) continue;
       const seen = base + hidden * PART_COST;
       for (const turn of [near, near - Math.sign(near || 1) * 2 * Math.PI]) {
         let c = seen + Math.abs(turn) * TURN_COST;
@@ -379,6 +446,20 @@ const BACK_S = 1;
 const LOOK_EVERY = 4;
 /** It looks this far ahead of a resident on the move (s). */
 const AHEAD_S = 0.6;
+/** Another resident that has been this long in one place stays there (s). */
+const STAYS_S = 0.8;
+
+/** Over a resident that walks through where the camera is: it rises before it comes, and comes down behind it. */
+const RISE_M = 0.35;
+function riseAt(p: Vec3, env: CloseEnv): number {
+  let y = p[1];
+  for (const b of (env.others ?? []).flatMap((o) => o.boxes)) {
+    const r = Math.hypot(b[3] - b[0], b[5] - b[2]) / 2 + PAD * 3;
+    const k = Math.min(1, 1 - (Math.hypot(p[0] - (b[0] + b[3]) / 2, p[2] - (b[2] + b[5]) / 2) - r) / RISE_M);
+    if (k > 0) y = Math.max(y, p[1] + Math.max(0, b[4] + PAD * 2 - p[1]) * k * k * (3 - 2 * k));
+  }
+  return Math.min(y, env.room[4] - PAD) - p[1];
+}
 
 export class CloseCamera {
   private body: Follower;
@@ -387,6 +468,8 @@ export class CloseCamera {
   private way = new Follower([0, 0, 0], ASIDE_S);
   private goal: Detour = { dAz: 0, dEl: 0, short: 0 };
   private count = 0;
+  /** how much higher it is, over a resident that walks by */
+  private rise = new Follower([0, 0, 0], FOLLOW_S);
   private fresh = true;
   /** the way its face looks, taken in slowly (cos, sin) */
   private gaze?: Follower;
@@ -401,6 +484,8 @@ export class CloseCamera {
   private theirs = false;
   /** how long its back has been to the camera (s), and which way it looked then */
   private back = { s: 0, quiet: 0, gaze: 0 };
+  /** how long each of the others has been where it is (s) */
+  private stay = new Map<string, number>();
   /** there was no view of its face from here */
   private none?: { gaze: number; focus: Vec3 };
 
@@ -419,6 +504,11 @@ export class CloseCamera {
     this.none = undefined;
     if (this.full && this.left) this.zoomTo(this.left.dist, this.full);
     this.full = undefined;
+  }
+
+  /** It starts nearer than this for want of room: that is the distance to go back to. */
+  meant(dist: number) {
+    this.full = dist;
   }
 
   private zoomTo(from: number, to: number) {
@@ -468,7 +558,8 @@ export class CloseCamera {
     const way = this.way.at;
     const shown = { az: want.az + way[0], el: want.el + way[1], dist: want.dist };
     const b = this.back;
-    if (this.theirs || !f.settled || offFace(shown, gaze) < FACE_OUT) {
+    const high = shown.el > FACE_HIGH;
+    if (this.theirs || !f.settled || (offFace(shown, gaze) < FACE_OUT && !high)) {
       b.s = b.quiet = 0;
       return undefined;
     }
@@ -485,7 +576,8 @@ export class CloseCamera {
     const full = this.full ?? want.dist;
     const seen = offFace(shown, gaze);
     let to = frontPose(focus, add(this.body.at, this.face.at), gaze, { ...shown, dist: full }, this.near(focus, full, all));
-    if (to && offFace(to, gaze) > seen - FACE_GAIN) to = undefined;
+    const better = to && offFace(to, gaze) < Math.min(seen - FACE_GAIN, FACE_SIDE + 0.1);
+    if (!better && !(to && high && to.el < shown.el - FACE_GAIN * 0.6)) to = undefined;
     this.none = to ? undefined : { gaze, focus };
     if (!to) return undefined;
     if (Math.abs(to.dist - want.dist) > TOUCHED) this.zoomTo(want.dist, to.dist);
@@ -519,6 +611,7 @@ export class CloseCamera {
       this.face.step(sub(face, body), dt);
     }
     const target = this.focus(want.dist);
+    for (const o of all.others ?? []) this.stay.set(o.id, o.settled ? (this.stay.get(o.id) ?? (this.fresh ? STAYS_S : 0)) + dt : 0);
     const env = this.near(target, want.dist, all);
     const [dAz, dEl, short] = this.way.at;
     const going = this.body.still ? [] : (ahead?.map((p) => add(target, sub(p, body))) ?? [add(target, this.body.v, AHEAD_S)]);
@@ -536,14 +629,21 @@ export class CloseCamera {
     const dir = dirOf(want.az + way[0], want.el + way[1]);
     // never beyond a wall; nor, whatever happens, in the resident
     const dist = Math.max(Math.min(want.dist, env.min) * 0.6, nearer(Math.max(want.dist - way[2], Math.min(want.dist, env.min)), wallAt(target, dir, env.room)));
-    return { pos: add(target, dir, dist), target, moving: !this.way.still || !this.body.still || !this.face.still || !!this.round || !!this.zoom || this.back.s > 0 || this.gaze?.still === false };
+    const pos = add(target, dir, dist);
+    const rise: Vec3 = [Math.max(0, riseAt(pos, all)), 0, 0];
+    if (still || this.count <= 1) this.rise.jump(rise);
+    else this.rise.step(rise, dt);
+    pos[1] += this.rise.at[0];
+    return { pos, target, moving: !this.way.still || !this.rise.still || !this.body.still || !this.face.still || !!this.round || !!this.zoom || this.back.s > 0 || this.gaze?.still === false };
   }
 
   /** What is near enough to matter, and how much of the resident has to be in sight from there. */
   private near(target: Vec3, dist: number, all: CloseEnv): CloseEnv {
     const [w0, w1] = this.limits.wide;
     const far = dist + 0.5;
-    return { ...all, wide: w0 + (w1 - w0) * nearness(dist, this.limits), solids: all.solids.filter((b) => target.every((v, i) => b[i] < v + far && b[i + 3] > v - far)) };
+    const close = nearness(dist, this.limits);
+    const env = among(all, (o) => (this.stay.get(o.id) ?? 0) >= STAYS_S);
+    return { ...env, wide: w0 + (w1 - w0) * close, need: WHOLE + (NEAR_ENOUGH - WHOLE) * close, solids: env.solids.filter((b) => target.every((v, i) => b[i] < v + far && b[i + 3] > v - far)) };
   }
 }
 
@@ -565,7 +665,7 @@ export function entryPose(focus: Vec3, face: Vec3, gaze: number, viewer: number,
   const az = gaze + Math.max(-ENTRY_SIDE, Math.min(ENTRY_SIDE, wrap(viewer - gaze)));
   const front = frontPose(focus, face, gaze, { az, ...o }, env);
   if (front) return { ...front, az: wrap(front.az) };
-  const d = solve(focus, { az, ...o }, env);
+  const d = solve(focus, { az, ...o }, among(env));
   return { az: wrap(az + d.dAz), el: o.el + d.dEl, dist: o.dist };
 }
 

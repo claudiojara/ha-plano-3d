@@ -13,7 +13,9 @@
  */
 import { Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from "three";
 import type { PetPoseIn } from "./live-events";
+import type { Other } from "./close-up";
 import type { PickResident } from "./picking";
+import { WatchLight } from "./watch-light";
 import type { ResidentCommand } from "./resident-actions";
 import { buildResidentPet, type ResidentModel3D } from "./resident-model";
 import { asideSpot, isFull, meets, plan, settleSpot, trackOf, type Track } from "./resident-company";
@@ -59,6 +61,8 @@ interface Rig {
   waiters: (() => void)[];
   /** the way it looks now (rad, room x/y) */
   heading: number;
+  /** the soft light of «Ver de cerca» */
+  soft: WatchLight;
 }
 
 /** Where a resident is, for the camera that looks at it closely (close-up.ts): world coordinates. */
@@ -80,6 +84,11 @@ export type { ResidentCommand };
 /** The pick id of a resident's hit sphere, and back. */
 export const residentPickId = (id: string) => `resident:${id}`;
 export const residentOfPick = (pick: string | undefined): string | undefined => (pick?.startsWith("resident:") ? pick.slice(9) : undefined);
+
+/** Half its length, half its width and its height, as parts of its longest side. */
+const LONG = 0.46;
+const WIDE = 0.24;
+const TALL = 0.9;
 
 /** How far ahead of a resident on its way the camera looks (ms). */
 const AHEAD_MS = [400, 800];
@@ -155,7 +164,8 @@ export class ResidentsLayer {
       const radius = Math.max(0.2, sizeOf(r) * 0.55);
       const hit = new Mesh(new SphereGeometry(radius, 12, 8), new MeshBasicMaterial({ visible: false }));
       hit.userData.entity = residentPickId(r.id);
-      const rig: Rig = { r, pet, at, hit, hitZ: radius * 0.75, gait: 0, waiters: [], heading: at.heading };
+      const rig: Rig = { r, pet, at, hit, hitZ: radius * 0.75, gait: 0, waiters: [], heading: at.heading, soft: new WatchLight() };
+      pet.softLight?.(rig.soft.uniform);
       this.put(rig, { ...at, state: at.pose, gait: 0 });
       this.object.add(pet.root, hit);
       this.rigs.set(r.id, rig);
@@ -186,6 +196,38 @@ export class ResidentsLayer {
   /** «Ver de cerca»: on, walks and clips move at the full frame rate. */
   setFine(on: boolean) {
     this.fine = on;
+  }
+
+  /**
+   * The soft light of «Ver de cerca» for this frame: `level` for the one looked at, and out for whoever had it.
+   * `still`: at once. True while it is changing.
+   */
+  watch(id: string | undefined, level: number, dt: number, still = false): boolean {
+    let more = false;
+    for (const [k, r] of this.rigs) if (r.soft.step(k === id ? level : 0, dt, still)) more = true;
+    return more;
+  }
+
+  /** How much of it a resident has now (0..1). */
+  softLight(id: string): number {
+    return this.rigs.get(id)?.soft.level ?? 0;
+  }
+
+  /** The others, as they stand in the way of a camera that looks at `id`. */
+  others(id: string): Other[] {
+    const out: Other[] = [];
+    for (const [k, rig] of this.rigs) {
+      if (k === id) continue;
+      const size = sizeOf(rig.r);
+      const { x, y, z } = rig.hit.position;
+      const [c, s] = [Math.cos(rig.heading), Math.sin(rig.heading)];
+      const [l, w] = [(LONG / 3) * size, WIDE * size];
+      const [hx, hz] = [Math.abs(c) * l + Math.abs(s) * w, Math.abs(s) * l + Math.abs(c) * w];
+      const floor = y - rig.hitZ;
+      const boxes = [-2, 0, 2].map((i) => [x + c * l * i - hx, floor, z + s * l * i - hz, x + c * l * i + hx, floor + size * TALL, z + s * l * i + hz] as const);
+      out.push({ id: k, boxes, settled: !rig.walk && !rig.spin });
+    }
+    return out;
   }
 
   /** Where its body and its face are at this moment (undefined: no such resident). */

@@ -1532,14 +1532,17 @@ sube, se sienta o duerme.
 
 - Un dedo (o el ratón) gira a su alrededor; el pellizco o la rueda van del cuerpo entero a la cara. El encuadre sale de
   su propio `size`, y el giro y el acercamiento elegidos se mantienen mientras se mueve: la cámara no gira con él.
-- Parte de frente o de tres cuartos. Cuando se queda quieto dando la espalda (al sentarse, acostarse o hacer algo en el
+- Parte de frente o de tres cuartos y a la altura de sus ojos; desde arriba solo si no hay otro ángulo libre. Cuando se queda quieto dando la espalda (al sentarse, acostarse o hacer algo en el
   lugar), la cámara rodea despacio hasta verle la cara, si hay un ángulo sin muros ni muebles; a veces se acerca un poco
   para lograrlo. No lo hace mientras camina, ni si giraste la cámara después de la última orden: tu ángulo manda hasta la
   siguiente. Con movimiento reducido solo elige el ángulo al entrar.
 - Una barra abajo tiene sus acciones a mano (las mismas de su panel) y **Volver**; el habitante se encuadra en el espacio
   libre sobre la barra. Mientras dura, tocar la sala no abre nada.
-- La cámara no sale de la sala y rodea o pasa por encima de los muebles que lo taparían. Entre sillas muy juntas o bajo
+- La cámara no sale de la sala y rodea o pasa por encima de los muebles que lo taparían, y también de otro habitante que
+  se quede delante; si solo pasa de largo, no se mueve. Entre sillas muy juntas o bajo
   una mesa puede quedar tapado un momento.
+- Si hay poca luz, una luz suave aclara solo al habitante que miras, más cuanto más oscuro está; aparece y se va
+  de a poco y no toca la sala ni las lámparas.
 - En el teléfono la imagen es más nítida solo de cerca (hasta 2,5 píxeles por punto) y baja sola si los cuadros se
   vuelven lentos. En Modo ahorro no sube.
 - **Volver** o Escape devuelven la cámara, sus límites y la nitidez a como estaban. También termina al elegir una vista,

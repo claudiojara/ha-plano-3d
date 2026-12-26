@@ -6,9 +6,10 @@
  * fidgets at rest and lies down to sleep with them. A leap onto a sofa is its own clip when it brings one; else the
  * whole model crouches, pitches and gives way on landing (leap.ts). Nothing in it is pickable.
  */
-import { AnimationMixer, Box3, Group, Matrix4, Vector3, type AnimationClip, type Bone, type Mesh, type Object3D, type SkinnedMesh } from "three";
+import { AnimationMixer, Box3, Group, Matrix4, Vector3, type AnimationClip, type Bone, type Material, type Mesh, type Object3D, type SkinnedMesh } from "three";
 import { buildPet, type PetModel3D, type PetPoseIn } from "./live-events";
 import { leapPose, leapRoot } from "./leap";
+import { softLit } from "./watch-light";
 import { ClipPlayer, hasResidentClips, type ClipState } from "./resident-clips";
 import { GLB_SIZE, type Resident } from "./residents";
 import { ModelCache } from "./sleigh-model";
@@ -36,6 +37,8 @@ export interface ResidentModel3D extends PetModel3D {
   readonly acting?: boolean;
   /** the clips its own model brings (empty until it loads, and for the built-in looks) */
   readonly clips?: string[];
+  /** gives its materials the soft light of «Ver de cerca», off until the uniform says so */
+  softLight?(k: { value: number }): void;
 }
 
 const MODELS = new Map<string, ModelCache<Loaded>>();
@@ -107,6 +110,11 @@ export function headOf(model: Object3D, front = new Vector3(0, 0, 1)): ((out: Ve
   };
 }
 
+const eachMaterial = (o: Object3D, f: (m: Material) => void) => {
+  const m = (o as Mesh).material;
+  if (m) (Array.isArray(m) ? m : [m]).forEach(f);
+};
+
 /** What `ask` says of a model standing as its `idle` clip starts (its bones may have been saved in another pose); the model is left as it was. */
 export function standing<T>(model: Object3D, clips: readonly AnimationClip[], ask: () => T): T {
   const idle = clips.find((c) => c.name === "idle");
@@ -122,7 +130,11 @@ export function standing<T>(model: Object3D, clips: readonly AnimationClip[], as
 
 /** `onReady` is called when the own model replaces the stand-in (the scene draws a frame). */
 export function buildResidentPet(r: Resident, world: World, onReady: () => void): ResidentModel3D {
-  if (!r.glb) return buildPet(r.model, world, r.color);
+  if (!r.glb) {
+    const pet: ResidentModel3D = buildPet(r.model, world, r.color);
+    pet.softLight = (k) => pet.root.traverse((o) => eachMaterial(o, (m) => softLit(m, k)));
+    return pet;
+  }
   const root = new Group();
   let fallback: PetModel3D | undefined = buildPet(r.model, world, r.color);
   root.add(fallback.root);
@@ -134,6 +146,12 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
   let player: ClipPlayer | undefined;
   let sitting = false;
   let clipNames: string[] = [];
+  let soft: { value: number } | undefined;
+  /** its own copies of the model's materials (the model is shared by every resident and card that uses it) */
+  const mats = new Map<Material, Material>();
+  const giveLight = () => {
+    if (soft) (own ?? fallback?.root)?.traverse((o) => eachMaterial(o, (m) => softLit(m, soft!)));
+  };
   let head: ReturnType<typeof headOf>;
   const stateOf = (p: PetPoseIn): ClipState => (p.state === "walk" ? "walk" : p.state === "sleep" ? "sleep" : "rest");
 
@@ -179,6 +197,8 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
         (o as { raycast?: unknown }).raycast = () => {};
         const mesh = o as Mesh;
         if (mesh.isMesh) {
+          const mine = (m: Material) => mats.get(m) ?? (mats.set(m, m.clone()), mats.get(m)!);
+          mesh.material = Array.isArray(mesh.material) ? mesh.material.map(mine) : mine(mesh.material);
           mesh.castShadow = mesh.receiveShadow = false;
           // a skinned mesh moves outside its rest bounds: never culled by them
           if ((mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh) mesh.frustumCulled = false;
@@ -203,6 +223,7 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
         fallback.dispose();
         fallback = undefined;
       }
+      giveLight();
       if (last) place(last.p, last.t);
       onReady();
     });
@@ -211,6 +232,10 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
     root,
     place,
     head: (out, gaze) => (own ? head?.(out, gaze) : fallback?.head?.(out, gaze)),
+    softLight: (k) => {
+      soft = k;
+      giveLight();
+    },
     tick: (now, motion) => player?.tick(now, motion) ?? false,
     get busy() {
       return player?.busy ?? false;
@@ -238,6 +263,7 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
       gone = true;
       player?.dispose();
       fallback?.dispose();
+      for (const m of mats.values()) m.dispose();
     },
   };
 }

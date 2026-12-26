@@ -10,12 +10,14 @@ import {
   entryPose,
   Follower,
   frontPose,
+  pieces,
   sharpLevels,
   Sharpness,
   solve,
   toOrbit,
   type CloseEnv,
   type Orbit,
+  type Other,
   type Solid,
 } from "../src/close-up";
 import type { Vec3 } from "../src/camera-path";
@@ -155,6 +157,23 @@ describe("close-up: walls, floor and furniture", () => {
     expect(clearance([0, 0.3, 0], [1, 0, 0], 1.5, env([seat]))).toBe(1.5);
   });
 
+  it("things scattered over the floor are as many pieces, not the box round them all", () => {
+    // two boxes 10 cm wide, 1.2 m apart, in one mesh; and a table top of two triangles
+    const cube = (x: number, z: number, s = 0.05) => [[-1, 0, -1], [1, 0, -1], [1, 4, 1], [-1, 4, 1], [-1, 0, 1], [1, 4, -1]].map(([a, b, c]) => [x + a * s, b * s, z + c * s]).flat();
+    const pos = [...cube(-0.75, -0.75), ...cube(0.75, 0.75)];
+    const ps = pieces(pos);
+    expect(ps).toHaveLength(2);
+    for (const p of ps) expect(p[3] - p[0]).toBeLessThan(0.11);
+    const inAny = (q: Vec3) => ps.some((p) => q.every((v, i) => v >= p[i] - 1e-9 && v <= p[i + 3] + 1e-9));
+    for (let i = 0; i < pos.length; i += 3) expect(inAny([pos[i], pos[i + 1], pos[i + 2]])).toBe(true);
+    // the way between them is clear
+    expect(clearance([-1, 0.1, 1], dirOf(-Math.PI / 4, 0), 2.5, env(ps))).toBeCloseTo(2.5, 6);
+    const top = pieces([-1, 0.7, -0.5, 1, 0.7, -0.5, 1, 0.7, 0.5, -1, 0.7, 0.5], [0, 1, 2, 0, 2, 3]);
+    expect(Math.min(...top.map((p) => p[0]))).toBe(-1);
+    expect(Math.max(...top.map((p) => p[3]))).toBe(1);
+    expect(pieces([])).toEqual([]);
+  });
+
   it("leaves a free view alone", () => {
     const want = { az: 0.5, el: 0.3, dist: 1.4 };
     expect(solve([0, 0.2, 0], want, env())).toEqual({ dAz: 0, dEl: 0, short: 0 });
@@ -291,19 +310,19 @@ describe("close-up: its face, not its back", () => {
   const behind: Orbit = { az: Math.PI, el: 0.28, dist: l.body };
   /** frames beside a resident that looks towards `gaze`; `also`: what happens at each one */
   const run = (cam: CloseCamera, want: Orbit, n: number, o: { gaze?: (i: number) => number; settled?: (i: number) => boolean; e?: CloseEnv; also?: (i: number, w: Orbit) => Orbit } = {}) => {
-    const seen: { az: number; pos: Vec3; moving: boolean }[] = [];
+    const seen: { az: number; pos: Vec3; target: Vec3; moving: boolean }[] = [];
     for (let i = 0; i < n; i++) {
       const gaze = o.gaze?.(i) ?? 0;
       const e = o.e ?? env();
       want = cam.turn(want, { gaze, settled: o.settled?.(i) ?? true }, 1 / 60, e);
       want = o.also?.(i, want) ?? want;
       const f = cam.update(body, faceOf(gaze), want, 1 / 60, e);
-      seen.push({ az: toOrbit(sub(f.pos, f.target)).az, pos: f.pos, moving: f.moving });
+      seen.push({ az: toOrbit(sub(f.pos, f.target)).az, pos: f.pos, target: f.target, moving: f.moving });
     }
     return { want, seen, last: seen[n - 1] };
   };
 
-  it("a front view is free of walls and furniture, or there is none", () => {
+  it("a view of its face is free of walls and furniture, or there is none", () => {
     for (const gaze of [0, 1.3, -2.4]) {
       const p = frontPose(body, faceOf(gaze), gaze, { ...behind, az: gaze + Math.PI }, env())!;
       expect(side(p.az, gaze)).toBeLessThan(deg(50));
@@ -314,9 +333,12 @@ describe("close-up: its face, not its back", () => {
     const p = frontPose(body, faceOf(0), 0, behind, { ...env([tall]), wide: 0.2 })!;
     expect(side(p.az, 0)).toBeLessThanOrEqual(deg(71));
     expect(clearance(body, dirOf(p.az, p.el), p.dist, env([tall]))).toBeGreaterThan(p.dist * 0.7);
-    // its nose against the wall, or a tall piece all round its front
+    // its nose against the wall; shut in
     const nose: Vec3 = [2.75, 0.2, 0];
-    expect(frontPose(nose, faceOf(0, nose), 0, behind, { ...env(), wide: 0.2 })).toBeUndefined();
+    const q = frontPose(nose, faceOf(0, nose), 0, behind, { ...env(), wide: 0.2 })!; // only from its side
+    expect(q.el).toBeLessThan(deg(20));
+    expect(clearance(nose, dirOf(q.az, q.el), q.dist, env())).toBeGreaterThan(q.dist * 0.7);
+    expect(frontPose(body, faceOf(0), 0, behind, env([[-0.3, 0, -0.3, 0.3, 2.4, -0.25], [-0.3, 0, 0.25, 0.3, 2.4, 0.3], [0.25, 0, -0.3, 0.3, 2.4, 0.3], [-0.3, 0, -0.3, -0.25, 2.4, 0.3]]))).toBeUndefined();
   });
 
   it("once it settles with its back to the camera, this goes round to its face, slowly, and rests", () => {
@@ -373,6 +395,36 @@ describe("close-up: its face, not its back", () => {
     expect(side(caught.last.az, 0)).toBeGreaterThan(deg(60));
   });
 
+  it("from low, near its eyes; from above only when there is no low view left", () => {
+    // something tall right before its face: from one side, still low
+    const tree: Solid = [0.45, 0, -0.2, 0.9, 1.9, 0.15];
+    const e = { ...env([tree]), wide: l.wide[0], need: 0.88 };
+    for (const from of [{ ...behind, el: 0.9 }, { ...behind, az: 0.4 }]) {
+      const p = frontPose(body, faceOf(0), 0, from, e)!;
+      expect(p.el).toBeLessThan(deg(20));
+      expect(side(p.az, 0)).toBeLessThan(deg(71));
+      expect(p.dist).toBeGreaterThan(l.body * 0.85);
+    }
+    // low furniture all round its front: over it
+    const wall: Solid[] = [[0.35, 0, -0.9, 0.6, 0.45, 0.9], [-0.6, 0, 0.35, 0.6, 0.45, 0.6], [-0.6, 0, -0.6, 0.6, 0.45, -0.35]];
+    expect(frontPose(body, faceOf(0), 0, behind, { ...env(wall), wide: l.wide[0], need: 0.88 })!.el).toBeGreaterThan(deg(25));
+    // in a corner of tall things, open only at its side: a low profile, not the top of its head
+    const corner: Solid[] = [[0.3, 0, -1.5, 0.6, 2.4, 1.5], [-1.5, 0, 0.3, 0.6, 2.4, 0.6]];
+    const c = entryPose(body, faceOf(0), 0, 0.4, { el: 0.2, dist: l.body }, { ...e, solids: corner });
+    expect(c.el).toBeLessThan(deg(30));
+    expect(side(c.az, 0)).toBeLessThan(deg(125));
+    expect(entryPose(body, faceOf(0), 0, 0.4, { el: 0.2, dist: l.body }, e).el).toBeLessThan(deg(20));
+  });
+
+  it("left high up by a detour, it comes down once the resident settles, if there is a low view", () => {
+    const high: Orbit = { az: 0.3, el: deg(48), dist: l.body };
+    const { last, seen } = run(new CloseCamera(body, faceOf(0), l), high, 600);
+    const el = Math.asin((last.pos[1] - last.target[1]) / len(sub(last.pos, last.target)));
+    expect(el).toBeLessThan(deg(20));
+    expect(last.moving).toBe(false);
+    seen.forEach((s, i) => i && expect(len(sub(s.pos, seen[i - 1].pos)) * 60).toBeLessThan(2.6));
+  });
+
   it("where there is no room for that distance it comes nearer, and goes back to it with the next order", () => {
     // tall furniture 45 cm in front of it and at its sides
     const box: Solid[] = [[0.45, 0, -0.8, 0.8, 2.4, 0.8], [-0.4, 0, 0.45, 0.8, 2.4, 0.8], [-0.4, 0, -0.8, 0.8, 2.4, -0.45]];
@@ -398,6 +450,65 @@ describe("close-up: its face, not its back", () => {
   });
 });
 
+describe("close-up: the other residents", () => {
+  const l = closeLimits(0.4, PHONE.fov, PHONE.aspect);
+  const body: Vec3 = [0, 0.18, 0];
+  const face: Vec3 = [0.12, 0.27, 0];
+  /** another one, half a metre long, with its middle at x, z */
+  const other = (x: number, z: number, settled = true): Other => ({ id: "o", boxes: [[x - 0.22, 0, z - 0.14, x + 0.22, 0.45, z + 0.14]], settled });
+  const lies = (p: Vec3, o: Other) => inside(p, o.boxes[0]);
+  const play = (n: number, at: (i: number) => Other | undefined, want: Orbit = { az: 0, el: 0.2, dist: l.body }) => {
+    const cam = new CloseCamera(body, face, l);
+    const seen: { pos: Vec3; o?: Other }[] = [];
+    for (let i = 0; i < n; i++) {
+      const o = at(i);
+      const e: CloseEnv = { ...env(), others: o ? [o] : [] };
+      want = cam.turn(want, { gaze: 0, settled: true }, 1 / 60, e);
+      seen.push({ pos: cam.update(body, face, want, 1 / 60, e).pos, o });
+    }
+    return { seen, want };
+  };
+  const speed = (s: { pos: Vec3 }[]) => Math.max(...s.slice(1).map((p, i) => len(sub(p.pos, s[i].pos)) * 60));
+
+  it("one that rests before it is gone round, from the start", () => {
+    const o = other(0.55, 0);
+    const e: CloseEnv = { ...env(), others: [o], wide: l.wide[0], need: 0.88 };
+    const p = entryPose(body, face, 0, 0, { el: 0.2, dist: l.body }, e);
+    const seenFrom = { ...env([o.boxes[0]]), wide: l.wide[0] };
+    for (const y of [0, 0.1]) expect(clearance([0, 0.18 + y, 0], dirOf(p.az, p.el), p.dist, seenFrom)).toBeGreaterThan(p.dist * 0.8);
+    expect(p.el).toBeLessThan(deg(20));
+  });
+
+  it("told to do something, it goes back to the distance it would have had with room", () => {
+    const cam = new CloseCamera(body, face, l);
+    cam.meant(l.body);
+    const near: Orbit = { az: 0.3, el: 0.2, dist: l.body * 0.6 };
+    let want = cam.turn(near, { gaze: 0, settled: false }, 1 / 60, env());
+    expect(want.dist).toBeCloseTo(near.dist, 6);
+    cam.order();
+    for (let i = 0; i < 300; i++) want = cam.turn(want, { gaze: 0, settled: false }, 1 / 60, env());
+    expect(want.dist).toBeCloseTo(l.body, 3);
+  });
+
+  it("one that comes and stays is gone round, slowly; one that passes by moves nothing", () => {
+    const stays = play(700, (i) => other(0.6, Math.min(0, -2 + i / 90), i > 180));
+    const end = stays.seen[699].pos;
+    expect(clearance(body, dirOf(toOrbit(sub(end, body)).az, toOrbit(sub(end, body)).el), len(sub(end, body)), env([other(0.6, 0).boxes[0]]))).toBeGreaterThan(l.body * 0.7);
+    expect(speed(stays.seen)).toBeLessThan(2.6);
+    // walking across, half way to the camera
+    const by = play(260, (i) => other(0.35, -2 + i / 60, false));
+    expect(Math.max(...by.seen.map((s) => len(sub(s.pos, by.seen[0].pos))))).toBeLessThan(0.08);
+  });
+
+  it("the camera is never inside another one, not even one that walks through where it is", () => {
+    const { seen } = play(420, (i) => other(l.body, -2 + i / 90, false));
+    for (const s of seen) expect(lies(s.pos, s.o!)).toBe(false);
+    expect(speed(seen)).toBeLessThan(3);
+    const back = seen[419].pos;
+    expect(len(sub(back, seen[0].pos))).toBeLessThan(0.1);
+  });
+});
+
 describe("close-up: getting there", () => {
   it("starts in front of the resident, on the side the viewer is, or where there is room", () => {
     const f: Vec3 = [0, 0.2, 0];
@@ -406,7 +517,8 @@ describe("close-up: getting there", () => {
     const a = entryPose(f, [0.15, 0.3, 0], 0, deg(90), { el: 0.3, dist: lim.body }, env([], lim.min));
     expect(a.az).toBeGreaterThan(0);
     expect(a.az).toBeLessThan(deg(60));
-    expect(a.el).toBeCloseTo(0.3, 6);
+    expect(a.el).toBeGreaterThan(0.1);
+    expect(a.el).toBeLessThan(deg(20));
     // its nose to the wall, or to a chair with its fellow beside it: from where it is seen whole
     const w: Vec3 = [2.7, 0.2, 0];
     const chairs: Solid[] = [[0.15, 0, 0.12, 0.5, 0.95, 0.5], [0.15, 0, -0.5, 0.5, 0.95, -0.12]];

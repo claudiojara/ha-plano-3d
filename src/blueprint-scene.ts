@@ -102,7 +102,8 @@ export class BlueprintStyle {
       visible: mat.visible,
       colorWrite: mat.colorWrite,
       additive: mat.blending === AdditiveBlending,
-      custom: mat.onBeforeCompile !== BASE_COMPILE,
+      // (a resident's soft light is off in the drawing: nothing to lose)
+      custom: mat.onBeforeCompile !== BASE_COMPILE && !mat.userData.softLit,
       transparent: mat.transparent,
       opacity: mat.opacity,
       emissive: em,
