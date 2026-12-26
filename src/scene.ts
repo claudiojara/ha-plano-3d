@@ -54,6 +54,8 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { FILL_COLORS } from "./daylight";
+import { approach, CloseCamera, closeLimits, dirOf, entryPose, sharpLevels, Sharpness, toOrbit, type CloseEnv, type Orbit, type Solid } from "./close-up";
 import { orbitSpeed } from "./orbit";
 import { markerOpacity } from "./markers";
 import { buildFigure, buildParts, type PrintJob } from "./printer-scene";
@@ -73,11 +75,8 @@ import { topDistance, topFov } from "./top-view";
 import { ALERT_EVERY_MS, ALERT_PULSE_MS, pulseLevel } from "./rain-alert";
 import type { OpeningRef } from "./devices";
 
-/** fill light colors: neutral-cool sky, warm ground; and the moonlight they move to in a dark room */
-const SKY = new Color(0xa4a3ad);
-const GROUND = new Color(0x4a3727);
-const SKY_COOL = new Color(0x8ea4d8);
-const GROUND_COOL = new Color(0x2a3550);
+/** scratch: the fill colour of a dark room (setFill) */
+const FILL_COOL = new Color();
 import { FIGURES } from "./printer";
 import { motionAt, revealHeight, PRINT_SECONDS } from "./printer";
 import { flyDuration, shotPose, swayEnvelope, swayOffset, viewFrame, type CameraPose, type ShotInput, type Vec3 } from "./camera-path";
@@ -110,6 +109,16 @@ import type { DeviceConfig, DeviceVisual } from "./devices";
 const T = 0.1; // wall thickness
 /** the orbit's lowest polar angle (rad): never quite straight down in 3D */
 const MIN_POLAR = 0.12;
+/** how near the orbit's centre a pinch or the wheel goes (m) */
+const ROOM_MIN = 0.9;
+/** saved views, the roulette's table and the lights brought into frame stay at least this far (m), whatever a pinch may do */
+const VIEW_MIN = 3;
+const NEAR = 0.1;
+/** «Ver de cerca»: the near plane, and how far up the camera starts (rad) */
+const CLOSE_NEAR = 0.02;
+const CLOSE_EL = 0.28;
+/** flatter than this (m) a piece on the floor is not in the camera's way */
+const FLAT = 0.06;
 /** experimental pixel style: thin poles and rods get at least this much thicker, so they survive the low resolution */
 const PIXEL_THIN = 2.4;
 
@@ -585,6 +594,29 @@ export class SalonScene {
   onPrintProgress?: (pct: number) => void;
   /** "Vistas" move in progress (arc path, see camera-path.ts) */
   private view: { from: CameraPose; to: CameraPose; start: number; ms: number; reduced: boolean; sway: boolean } | null = null;
+  /** «Ver de cerca» (close-up.ts): the resident the camera follows, and all there is to put back afterwards */
+  private close?: {
+    id: string;
+    phase: "in" | "on" | "out";
+    cam: CloseCamera;
+    env: CloseEnv;
+    /** the viewer's own angle and distance (fingers, mouse), before walls and furniture have their say */
+    want: Orbit;
+    /** the camera's pose now, and the one it comes from */
+    pose: CameraPose;
+    from: CameraPose;
+    start: number;
+    ms: number;
+    last?: number;
+    reduced: boolean;
+    sharp: Sharpness;
+    saved: { pos: Vector3; target: Vector3; moved: boolean; top: boolean; fov: number; topSaved?: { pos: Vector3; target: Vector3; moved: boolean } };
+  };
+  /** the camera is not beside a resident any more (asked to, or because something else took it) */
+  onCloseEnd?: () => void;
+  private coarse = false;
+  private saving = false;
+  private lastTick?: number;
   /** "Modo ahorro": fps cap for every animation of this loop, and the device pixel ratio to restore */
   private fpsCap: number | null = null;
   private lastFrame = -Infinity;
@@ -683,6 +715,7 @@ export class SalonScene {
     // (the video mode keeps the drawing buffer, so a headless renderer's screenshot always finds the frame)
     this.renderer = new WebGLRenderer({ antialias: !coarse, alpha: true, powerPreference: "default", preserveDrawingBuffer: !!opts.preserveDrawingBuffer });
     this.basePixelRatio = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
+    this.coarse = coarse;
     this.renderer.setPixelRatio(this.basePixelRatio);
     // a bright room is drawn plain (no tone mapping): its colours come out as written, like a drawing
     this.renderer.toneMapping = room.light === "bright" ? NoToneMapping : NeutralToneMapping;
@@ -693,7 +726,7 @@ export class SalonScene {
     this.canvas.style.touchAction = "none";
     container.appendChild(this.canvas);
 
-    this.camera = new PerspectiveCamera(42, 1, 0.1, 60);
+    this.camera = new PerspectiveCamera(42, 1, NEAR, 60);
     this.camera.position.copy(this.homePosition());
 
     // before OrbitControls: a press on a lamp is held back until it is clearly a brightness drag or an orbit
@@ -705,8 +738,10 @@ export class SalonScene {
     this.controls.target.copy(this.homeTarget);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.minDistance = 3;
+    this.controls.minDistance = ROOM_MIN;
     this.controls.maxDistance = 13;
+    // a pinch (or the wheel) goes to what is under it, not to the middle of the room
+    this.controls.zoomToCursor = true;
     this.controls.minPolarAngle = MIN_POLAR;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
     this.controls.screenSpacePanning = false;
@@ -737,7 +772,7 @@ export class SalonScene {
 
     // dim ambient so low brightness settings still read against the room
     // neutral-cool sky, warm ground: unlit rooms stay legible without a blue cast
-    this.hemi = new HemisphereLight(SKY, GROUND, 0.6);
+    this.hemi = new HemisphereLight(FILL_COLORS.day.sky, FILL_COLORS.day.ground, 0.6);
     this.scene.add(this.hemi);
     this.bright = room.light === "bright";
     if (this.bright) {
@@ -1350,6 +1385,7 @@ export class SalonScene {
    * the page, so the «Editar» bar can be reached where the view is taller than the screen (iPhone).
    */
   setEditing(on: boolean) {
+    if (on) this.finishClose();
     if (this.controls.enabled === !on) return;
     this.controls.enabled = !on;
     this.canvas.style.touchAction = on ? "pan-y" : "none";
@@ -1357,6 +1393,7 @@ export class SalonScene {
 
   setAutoRotate(on: boolean, reduced = false) {
     if (this.top) on = false; // nothing to turn around in the top view
+    if (on) this.finishClose();
     this.autoRotate = on;
     if (on) this.stopView();
     this.controls.autoRotate = on;
@@ -1645,12 +1682,19 @@ export class SalonScene {
    */
   flyToView(position: RoomPosition, target: RoomPosition, reducedMotion = false, sway = !reducedMotion) {
     if (this.top) return; // the card goes back to 3D first (a saved view, the roulette's table)
+    this.dropClose();
     this.userMoved = true;
     this.tween = null;
     this.stopView();
     const v = (p: Vector3): Vec3 => [p.x, p.y, p.z];
     const from: CameraPose = { pos: v(this.camera.position), target: v(this.controls.target), fov: this.camera.fov };
-    const to: CameraPose = { pos: v(this.w(...position)), target: v(this.w(...target)), fov: this.baseFov };
+    const look = this.w(...target);
+    const eye = this.w(...position);
+    if (!this.print?.camera) {
+      const off = eye.clone().sub(look);
+      if (off.length() < VIEW_MIN) eye.copy(look).add(off.setLength(VIEW_MIN));
+    }
+    const to: CameraPose = { pos: v(eye), target: v(look), fov: this.baseFov };
     const dist = Math.hypot(to.pos[0] - from.pos[0], to.pos[1] - from.pos[1], to.pos[2] - from.pos[2]);
     this.view = { from, to, start: this.now(), ms: flyDuration(dist, reducedMotion), reduced: reducedMotion, sway };
     this.requestRender();
@@ -1710,7 +1754,7 @@ export class SalonScene {
     const printer = this.room.printer;
     const printerParts = this.printerParts;
     if (!printer || !printerParts) return; // a room without the printer
-    const saved = this.print?.saved ?? { pos: this.camera.position.clone(), target: this.controls.target.clone() };
+    const saved = this.print?.saved ?? this.close?.saved ?? { pos: this.camera.position.clone(), target: this.controls.target.clone() };
     this.endPrintJob();
     const job = buildFigure(id);
     // on the bed center, facing the close-up camera; moves with the bed
@@ -1733,7 +1777,7 @@ export class SalonScene {
     this.endPrintJob();
     // switched to the top view meanwhile: it stays (a 3D pose would tilt a camera that can't be turned back)
     if (!camera || this.top) return;
-    this.controls.minDistance = 3;
+    // (the nearest a pinch goes comes back once the camera is away from the bed, see tick)
     this.flyTo(saved.pos, saved.target, 900);
   }
 
@@ -1830,6 +1874,251 @@ export class SalonScene {
   /** Where a resident is (or is walking to) and the clips its own model brings. */
   residentInfo(id: string) {
     return this.residents?.info(id);
+  }
+
+  // ---------- «Ver de cerca» (close-up.ts) ----------
+
+  /** The resident the camera is beside, or on its way to. */
+  get closeTo(): string | undefined {
+    return this.close && this.close.phase !== "out" ? this.close.id : undefined;
+  }
+
+  /**
+   * Flies to a resident and stays beside it wherever it goes, until leaveClose(). Any other camera move (a saved view,
+   * «Centrar», the top view, the printer…) ends it as well: everything it changes is put back in dropClose(), and
+   * onCloseEnd tells the card. `reduced`: no flight and no lag. False when there is no such resident.
+   */
+  lookClosely(id: string, reduced = false): boolean {
+    const f = this.residents?.focus(id);
+    if (!f) return false;
+    if (this.closeTo === id) return true;
+    this.stopView();
+    this.tween = null;
+    this.stopInertia();
+    const v = (p: Vector3): Vec3 => [p.x, p.y, p.z];
+    const from: CameraPose = { pos: v(this.camera.position), target: v(this.controls.target), fov: this.camera.fov };
+    let saved = this.close?.saved ?? { pos: this.camera.position.clone(), target: this.controls.target.clone(), moved: this.userMoved, top: this.top, fov: this.baseFov, topSaved: this.topSaved };
+    if (this.close) this.dropClose(false);
+    if (this.print?.camera) {
+      // the figure goes on printing by itself; «Volver» goes to where the view was before it
+      saved = { ...this.print.saved, moved: true, top: false, fov: this.baseFov, topSaved: undefined };
+      this.print.camera = false;
+    }
+    this.setAutoRotate(false);
+    if (this.top) this.setTopView(false, true);
+    const limits = closeLimits(f.size, this.baseFov, this.camera.aspect);
+    const env = this.closeEnv(limits.min);
+    const viewer = toOrbit([from.pos[0] - f.body[0], from.pos[1] - f.body[1], from.pos[2] - f.body[2]]).az;
+    const at = { el: CLOSE_EL, dist: limits.body };
+    this.close = {
+      id,
+      phase: "in",
+      cam: new CloseCamera(f.body, f.face, limits),
+      env,
+      want: entryPose(f.body, f.face, f.gaze, viewer, at, { ...env, wide: limits.wide[0] }),
+      pose: from,
+      from,
+      start: this.now(),
+      ms: reduced ? 0 : flyDuration(Math.hypot(...from.pos.map((p, i) => p - f.body[i])), false),
+      reduced,
+      sharp: this.sharpness(),
+      saved,
+    };
+    this.userMoved = true;
+    this.controls.enablePan = false;
+    this.controls.zoomToCursor = false;
+    this.controls.minDistance = limits.min;
+    this.controls.maxDistance = limits.max;
+    this.camera.near = CLOSE_NEAR;
+    this.camera.updateProjectionMatrix();
+    this.closeRest();
+    this.residents?.setFine(true);
+    this.applyRatio();
+    this.requestRender();
+    return true;
+  }
+
+  /** The viewer has told a resident to do something: the camera beside it may go round to its face again. */
+  closeOrder(id: string) {
+    if (this.closeTo === id) this.close!.cam.order();
+  }
+
+  /** «Volver»: back to where the camera was (at once with `reduced`), with its limits and its sharpness. */
+  leaveClose(reduced = false) {
+    const c = this.close;
+    if (!c || c.phase === "out") return;
+    if (reduced || c.reduced) return this.finishClose();
+    this.stopInertia();
+    c.phase = "out";
+    c.from = c.pose;
+    c.start = this.now();
+    const home = this.closeBack(c.saved);
+    c.ms = flyDuration(Math.hypot(...home.pos.map((p, i) => p - c.pose.pos[i])), false);
+    this.controls.enableRotate = this.controls.enableZoom = false; // it is on its way: fingers wait
+    this.residents?.setFine(false);
+    this.applyRatio();
+    this.onCloseEnd?.();
+    this.requestRender();
+  }
+
+  /** The pose to go back to: the one it had, or the home framing of the size the card has now when nobody had moved it. */
+  private closeBack(s: NonNullable<typeof this.close>["saved"]): CameraPose {
+    const v = (p: Vector3): Vec3 => [p.x, p.y, p.z];
+    if (s.moved || s.top) return { pos: v(s.pos), target: v(s.target), fov: s.top ? s.fov : this.baseFov };
+    return { pos: v(this.homePosition()), target: v(this.homeLook()), fov: this.baseFov };
+  }
+
+  private finishClose() {
+    const c = this.close;
+    if (!c) return;
+    const s = c.saved;
+    this.dropClose();
+    if (s.top) {
+      this.setTopView(true, true);
+      this.topSaved = s.topSaved;
+    }
+    const to = this.closeBack(s);
+    this.camera.position.set(...to.pos);
+    this.controls.target.set(...to.target);
+    this.controls.minDistance = this.top ? this.H + 0.8 : ROOM_MIN;
+    this.controls.update();
+    this.userMoved = s.moved;
+    this.requestRender();
+  }
+
+  /** The camera is free again, where it is: limits, gestures, near plane and sharpness as they were. */
+  private dropClose(tell = true) {
+    const c = this.close;
+    if (!c) return;
+    const told = c.phase === "out";
+    this.stopInertia();
+    if (!told) this.setPose(c.pose);
+    this.close = undefined;
+    this.controls.enablePan = this.controls.enableRotate = this.controls.enableZoom = true;
+    this.controls.zoomToCursor = true;
+    // (minDistance: once whatever moves the camera now has taken it away, see tick)
+    this.controls.maxDistance = Math.max(13, this.homeDistance() * 1.4);
+    this.camera.near = NEAR;
+    this.camera.fov = this.baseFov;
+    this.camera.updateProjectionMatrix();
+    this.residents?.setFine(false);
+    this.applyRatio();
+    if (tell && !told) this.onCloseEnd?.();
+    this.requestRender();
+  }
+
+  private sharpness(): Sharpness {
+    return new Sharpness(sharpLevels({ dpr: window.devicePixelRatio || 1, base: this.basePixelRatio, coarse: this.coarse, saving: this.saving }));
+  }
+
+  /** Whatever turn or zoom the last gesture still had to run off is over: it belongs to the view that ends here. */
+  private stopInertia() {
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = true;
+  }
+
+  /** The card changed size (a phone turned round): the same part of the resident as before fills it. */
+  private fitClose() {
+    const c = this.close!;
+    const was = c.cam.limits.body;
+    const f = this.residents?.focus(c.id);
+    if (!f) return;
+    const limits = closeLimits(f.size, this.baseFov, this.camera.aspect);
+    c.cam.limits = limits;
+    c.env = { ...c.env, min: limits.min };
+    c.want = { ...c.want, dist: Math.max(limits.min, Math.min(limits.max, (c.want.dist * limits.body) / was)) };
+    this.controls.minDistance = limits.min;
+    this.controls.maxDistance = limits.max;
+  }
+
+  /** The room and what stands in it, for the camera to keep out of. */
+  private closeEnv(min: number): CloseEnv {
+    const solids: Solid[] = [];
+    for (const f of this.room.furniture) {
+      if (f.finish === "rug") continue;
+      for (const [x0, x1, y0, y1, z0, z1] of f.boxes) if (z1 > FLAT) solids.push([x0 - this.L / 2, z0, y0 - this.D / 2, x1 - this.L / 2, z1, y1 - this.D / 2]);
+    }
+    // lamps and devices (a tree, a fan) as they are drawn
+    const box = new Box3();
+    const lamps = [...this.rigs.values()].flatMap((r) => r.parts.filter((m) => m.visible));
+    for (const m of [...lamps, ...this.devices.drawn().flatMap((d) => d.meshes)]) {
+      box.setFromObject(m);
+      const { min: a, max: b } = box;
+      if (box.isEmpty() || b.y < FLAT || b.x - a.x > this.L * 0.6 || b.z - a.z > this.D * 0.6) continue;
+      // (they are round, most of them: the corners of their box are empty)
+      const [rx, rz] = [(b.x - a.x) * 0.1, (b.z - a.z) * 0.1];
+      solids.push([a.x + rx, a.y, a.z + rz, b.x - rx, b.y, b.z - rz]);
+    }
+    return { room: [-this.L / 2, 0, -this.D / 2, this.L / 2, this.H, this.D / 2], solids, min };
+  }
+
+  /** One frame beside the resident; returns whether the picture moved (or still has to). */
+  private updateClose(now: number): boolean {
+    let c = this.close!;
+    const f = this.residents?.focus(c.id);
+    if (!f && c.phase !== "out") {
+      // it is not in the house any more
+      this.leaveClose(c.reduced);
+      if (!this.close) return true;
+      c = this.close;
+    }
+    const k = c.ms ? Math.max(0, Math.min(1, (now - c.start) / c.ms)) : 1;
+    if (c.phase === "out" || !f) {
+      if (k >= 1) this.finishClose();
+      else this.setPose(approach(this.closeBack(c.saved), c.from, 1 - k));
+      return true;
+    }
+    const dt = c.last === undefined ? 1 / 60 : Math.max(0.001, Math.min(0.1, (now - c.last) / 1000));
+    c.last = now;
+    // the fingers turn and zoom the viewer's own pose (closeRest), not the one furniture and walls leave
+    this.readWant();
+    this.closeRest();
+    this.controls.update();
+    this.readWant();
+    // its face, not its back (without motion only the angle it starts from is chosen)
+    if (c.phase === "on" && !c.reduced) c.want = c.cam.turn(c.want, f, dt, c.env);
+    const at = c.cam.update(f.body, f.face, c.want, dt, c.env, c.reduced, f.ahead);
+    const was = c.pose;
+    c.pose = { pos: at.pos, target: at.target, fov: this.baseFov };
+    if (c.phase === "in" && k < 1) {
+      const way = approach(c.from, c.pose, k);
+      this.setPose(way);
+      c.pose = way; // (left half way, it goes on from there)
+      return true;
+    }
+    c.phase = "on";
+    this.setPose(c.pose);
+    return at.moving || Math.hypot(...at.pos.map((v, i) => v - was.pos[i])) > 1e-5;
+  }
+
+  /** What the fingers have made of the viewer's pose. */
+  private readWant() {
+    const { position: p } = this.camera;
+    const { target: t } = this.controls;
+    this.close!.want = toOrbit([p.x - t.x, p.y - t.y, p.z - t.z]);
+  }
+
+  /**
+   * Between frames the camera waits at the viewer's own pose: OrbitControls moves it as the fingers move, before the
+   * next frame, and that is the pose they mean to change.
+   */
+  private closeRest() {
+    const c = this.close!;
+    const focus = c.cam.focus(c.want.dist);
+    const dir = dirOf(c.want.az, c.want.el);
+    this.controls.target.set(...focus);
+    this.camera.position.set(focus[0] + dir[0] * c.want.dist, focus[1] + dir[1] * c.want.dist, focus[2] + dir[2] * c.want.dist);
+  }
+
+  private setPose(p: CameraPose) {
+    this.camera.position.set(...p.pos);
+    this.controls.target.set(...p.target);
+    this.camera.lookAt(this.controls.target);
+    if (this.camera.fov !== p.fov) {
+      this.camera.fov = p.fov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   /** Motion turned off: walks end at their destination. */
@@ -2180,13 +2469,13 @@ export class SalonScene {
     return { draw: true, keep: !tv.still && !tv.feed };
   }
 
-  /** Night: dim ambient so the real lights pop. */
-  /** Fill (hemisphere) light: dim at night so the real lights pop, brighter by day, cool when the room is dark (see daylight.ts). */
-  setFill(intensity: number, cool = 0) {
+  /** Fill (hemisphere) light: softer at night so the real lights pop, brighter by day, cool when the room is dark (see daylight.ts). */
+  setFill(intensity: number, cool = 0, night = false) {
     if (this.bright) return this.applyBright(); // an even light: day or night, not how many lamps are on
     this.hemi.intensity = intensity;
-    this.hemi.color.copy(SKY).lerp(SKY_COOL, cool);
-    this.hemi.groundColor.copy(GROUND).lerp(GROUND_COOL, cool);
+    const c = FILL_COLORS[night ? "night" : "day"];
+    this.hemi.color.set(c.sky).lerp(FILL_COOL.set(c.skyDark), cool);
+    this.hemi.groundColor.set(c.ground).lerp(FILL_COOL.set(c.groundDark), cool);
     this.requestRender();
   }
 
@@ -2202,19 +2491,21 @@ export class SalonScene {
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
     // distances are for the 3D lens (40°): the top view's narrow one needs to stand further back for the same framing
     const lens = this.top ? Math.tan((40 * Math.PI) / 360) / Math.tan((this.baseFov * Math.PI) / 360) : 1;
-    const dist = Math.max(tight ? 2.4 : 3.2, Math.min(this.controls.maxDistance, (r + 0.8) * 2.4 * lens));
+    const dist = Math.max(tight ? VIEW_MIN : 3.2, Math.min(this.controls.maxDistance, (r + 0.8) * 2.4 * lens));
     const target = c.clone().setY(Math.max(0.4, c.y * 0.7));
     this.flyTo(target.clone().addScaledVector(dir, dist), target, 900);
     return true;
   }
 
   private flyTo(pos: Vector3, target: Vector3, ms = 450) {
+    this.dropClose();
     this.stopView();
     this.tween = { from: this.camera.position.clone(), to: pos, tFrom: this.controls.target.clone(), tTo: target, start: this.now(), ms };
     this.requestRender();
   }
 
   resetView() {
+    this.dropClose();
     this.stopView();
     this.tween = {
       from: this.camera.position.clone(),
@@ -2392,6 +2683,7 @@ export class SalonScene {
    */
   setTopView(on: boolean, reduced = false) {
     if (on === this.top) return;
+    this.dropClose();
     this.stopView();
     if (on) {
       this.topSaved = { pos: this.camera.position.clone(), target: this.controls.target.clone(), moved: this.userMoved };
@@ -2412,7 +2704,8 @@ export class SalonScene {
     }
     const fov = this.fovFor(this.camera.aspect);
     this.baseFov = fov;
-    this.controls.minDistance = on ? this.H + 0.8 : 3;
+    this.controls.minDistance = on ? this.H + 0.8 : ROOM_MIN;
+    this.controls.zoomToCursor = !on;
     this.controls.maxDistance = Math.max(13, this.homeDistance() * 1.4);
     this.camera.far = Math.max(60, this.homeDistance() + 20);
     this.devices.setTopView(on);
@@ -2504,7 +2797,8 @@ export class SalonScene {
     this.controls.maxDistance = Math.max(13, this.homeDistance() * 1.4);
     this.camera.far = Math.max(60, this.homeDistance() + 20);
     this.camera.updateProjectionMatrix();
-    if (!this.userMoved && !this.tween) {
+    if (this.close) this.fitClose();
+    else if (!this.userMoved && !this.tween) {
       this.camera.position.copy(this.homePosition());
       this.controls.target.copy(this.homeLook());
       this.controls.update();
@@ -2563,6 +2857,7 @@ export class SalonScene {
    */
   setHomeAngle(deg: number) {
     if (this.top) return;
+    this.dropClose();
     this.stopView();
     this.tween = null;
     this.frameFrom = undefined;
@@ -2580,6 +2875,7 @@ export class SalonScene {
    */
   setShot(shot: ShotInput & { focus?: readonly string[] }) {
     if (this.top) return;
+    this.dropClose();
     this.stopView();
     this.tween = null;
     this.frameFrom = undefined;
@@ -2596,6 +2892,7 @@ export class SalonScene {
 
   dispose() {
     this.disposed = true;
+    this.close = undefined;
     if (this.raf) cancelAnimationFrame(this.raf);
     clearTimeout(this.resumeTimer);
     this.canvas.removeEventListener("pointerdown", this.onDown);
@@ -2703,10 +3000,20 @@ export class SalonScene {
   setPowerSaving(on: boolean) {
     this.fpsCap = on ? 30 : null;
     this.setLambert(on);
-    this.renderer.setPixelRatio(on ? 1 : this.basePixelRatio);
+    this.saving = on;
+    if (this.close) this.close.sharp = this.sharpness();
+    this.applyRatio();
+    this.requestRender();
+  }
+
+  /** How many pixels are drawn for each of the card's: fewer in Modo ahorro, more beside a resident on a phone. */
+  private applyRatio() {
+    const ratio = this.saving ? 1 : this.close && this.close.phase !== "out" ? this.close.sharp.ratio : this.basePixelRatio;
+    if (ratio === this.renderer.getPixelRatio()) return;
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(this.width, this.height, false);
     this.sizePixel();
-    this.requestRender();
+    this.dirty = true;
   }
 
   /** Rendered frames in the last second (debug, read by the harness). */
@@ -2780,6 +3087,13 @@ export class SalonScene {
       if (t >= 1) this.tween = null;
       animating = true;
     }
+    if (this.close && !this.clock) {
+      const at = this.now();
+      if (this.lastTick !== undefined && this.close.phase !== "out" && this.close.sharp.push(at - this.lastTick)) this.applyRatio();
+      this.lastTick = at;
+    }
+    // a pinch may go no nearer than ROOM_MIN again once the camera has left a close-up
+    if (!this.close && !this.top && !this.tween && !this.view && !this.print?.camera && this.controls.minDistance !== ROOM_MIN) this.controls.minDistance = ROOM_MIN;
     // back from the top view: the orbit's lowest polar angle returns once no move is running
     if (!this.top && !this.tween && !this.view && this.controls.minPolarAngle !== MIN_POLAR) this.controls.minPolarAngle = MIN_POLAR;
     const view = this.updateView(this.now());
@@ -2795,7 +3109,7 @@ export class SalonScene {
     const deer = this.devices.reindeerWave(this.sleigh?.waveK(this.now()), this.now());
     const alerts = this.updateAlerts(this.now());
     if (this.updateFrame(this.now())) animating = true;
-    const moved = this.controls.update();
+    const moved = this.close ? this.updateClose(this.now()) : this.controls.update();
     const fading = this.updateWalls();
     this.syncAmbienceLights();
     const amb = this.animateAmbience(this.now());
@@ -2817,8 +3131,10 @@ export class SalonScene {
       this.onRendered?.(this.canvas);
       this.checkAway();
     }
+    if (this.close && this.close.phase !== "out") this.closeRest();
     if (this.continuous) this.dirty = true;
     if (this.continuous || moved || fading || animating || alerts.keep || amb.animating || view.keep || fades.keep || bursts.keep || devs.keep || sleigh.keep || printing.keep || tvf.keep || lvf.keep || res.keep || (this.autoRotate && this.controls.autoRotate)) this.schedule();
+    if (!this.raf) this.lastTick = undefined; // the pause until the next frame is not a slow one
   };
 
   /** Tells the card when the camera is away from its home framing (a few cm of slack). */
@@ -2893,7 +3209,7 @@ export class SalonScene {
   // ---------- gestures on a lamp (gestures.ts): vertical drag = brightness, held = panel, sideways = orbit ----------
 
   private onGestureDown = (e: PointerEvent) => {
-    if (this.replaying) return;
+    if (this.replaying || this.close) return; // beside a resident every finger is the camera's
     const g = this.gesture;
     if (g) {
       // a second finger while the first is undecided: it is a pinch or a two-finger turn, for the orbit; once the
@@ -2914,7 +3230,7 @@ export class SalonScene {
    * pointer). False when it can't (another gesture running, orbit disabled, not a lamp the drag may change).
    */
   beginGesture(e: PointerEvent, entity: string): boolean {
-    if (this.replaying || this.gesture || !e.isPrimary || e.button > 0 || !this.controls.enabled || !this.dragTarget?.(entity)) return false;
+    if (this.replaying || this.close || this.gesture || !e.isPrimary || e.button > 0 || !this.controls.enabled || !this.dragTarget?.(entity)) return false;
     this.startGesture(e, entity);
     return true;
   }
@@ -3021,7 +3337,7 @@ export class SalonScene {
   private onDown = (e: PointerEvent) => {
     this.clearHold();
     this.down = { x: e.clientX, y: e.clientY, t: this.now() };
-    if (!e.isPrimary || e.button > 0) return;
+    if (!e.isPrimary || e.button > 0 || this.close) return;
     // pressed and held on a fixture without moving: a long press (opens its panel when a tap toggles it)
     const at = { x: e.clientX, y: e.clientY };
     this.holdTimer = setTimeout(() => {
@@ -3053,6 +3369,7 @@ export class SalonScene {
     this.clearHold();
     const d = this.down;
     this.down = null;
+    if (this.close) return;
     if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || this.now() - d.t > 600) return;
     if (this.onTap?.(e.clientX, e.clientY)) return;
     const entity = this.fixtureAt(e.clientX, e.clientY);

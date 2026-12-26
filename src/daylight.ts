@@ -1,6 +1,6 @@
 /**
- * Day / night ambience: "auto" follows the sun (sun.sun), "day" and "night" are fixed. Night dims the fill light so
- * the real lights pop; with every light off it keeps a little more fill so the room stays readable. The YAML value
+ * Day / night ambience: "auto" follows the sun (sun.sun), "day" and "night" are fixed. Night softens the fill light so
+ * the real lights pop and everything still reads; with every light off there is a little more of it, and cooler. The YAML value
  * (`day_night`) is the default and each browser can override it (Vista popover), like "Modo ahorro".
  */
 export type DayNight = "auto" | "day" | "night";
@@ -11,9 +11,17 @@ const ORDER: DayNight[] = ["auto", "day", "night"];
 /** day fill with lights on (they still read), and with every light off: daylight alone has to light the room */
 const FILL_DAY = 1.6;
 const FILL_DAY_DARK = 2.6;
-const FILL_NIGHT = 0.3;
+const FILL_NIGHT = 1.2;
 /** night fill with every light off: a cool "moonlight" so the room still reads */
-const FILL_NIGHT_DARK = 0.85;
+const FILL_NIGHT_DARK = 1.6;
+/**
+ * Colours of the fill light: from above (`sky`) and from below (`ground`), with lamps on and, as `cool` goes to 1, with
+ * every light off. At night there is more from below, so what the lamps do not reach is not a black patch.
+ */
+export const FILL_COLORS = {
+  day: { sky: 0xa4a3ad, ground: 0x4a3727, skyDark: 0xa4a3ad, groundDark: 0x4a3727 },
+  night: { sky: 0xa4a3ad, ground: 0x6a5a4c, skyDark: 0xa9b8dc, groundDark: 0x4a5470 },
+} as const;
 /** total perceived light output (sum of 0..1 per light) from which the night fill is the plain dim one */
 const LOW_LIGHT = 0.8;
 
@@ -41,7 +49,7 @@ export interface Fill {
 
 /**
  * Hemisphere (fill) light. Day: bright, and brighter the less light the room's own lamps give (a sunny room
- * with everything off must not look like dusk). Night: dim so the real lights pop, but the less light the room has
+ * with everything off must not look like dusk). Night: softer than the day so the real lights pop, but the less light the room has
  * (`output`: the lights' summed perceived output, brightness-weighted, 0 = all off), the more fill it gets,
  * tinted cool, up to a moonlit room with everything off. From LOW_LIGHT on (about one light at 80 %) it is the
  * plain night fill, so lit lights are never washed out.

@@ -73,11 +73,13 @@ o con la pestaña oculta.
 
 La luz de relleno de la escena depende de `day_night` (por defecto `auto`):
 
-- `auto`: sigue a `sun.sun`. De día la sala se ve clara; de noche se atenúa para que las luces reales destaquen.
+- `auto`: sigue a `sun.sun`. De día la sala se ve clara; de noche el relleno baja, para que las luces reales destaquen,
+  pero lo que ellas no alcanzan se sigue distinguiendo.
 - `day` / `night`: fijos.
-- Luz nocturna mínima: de noche, cuanto menos luz dan las luces (sumando su brillo percibido), más relleno hay y más
-  frío su tinte, hasta una sala «a la luz de la luna» con todo apagado; desde una luz a ~80 % es el relleno nocturno
-  normal, así que las luces encendidas no se lavan.
+- De noche, cuanto menos luz dan las luces (sumando su brillo percibido), más relleno hay y más frío su tinte, hasta una
+  sala «a la luz de la luna» con todo apagado; desde una luz a ~80 % es el relleno nocturno normal, así que las luces
+  encendidas no se lavan. Con las mismas luces, el piso y las paredes reciben siempre menos relleno que de día.
+- Con `room.light: bright` nada de esto aplica: su luz de día y de noche es fija.
 
 Cada navegador puede cambiarlo en **Vista › Aspecto**, un control segmentado **Auto / Día / Noche**; se recuerda por navegador.
 
@@ -1525,6 +1527,25 @@ orden, o al tocar «Que haga lo suyo»; si estaba acostado, primero se para. Sin
 reducido) cada paso es instantáneo: aparece en el lugar o toma la pose, y un programa corre una sola vez. Todo es solo
 del dibujo: nada va a Home Assistant.
 
+**Ver de cerca** (primer botón de su panel): la cámara vuela hasta el habitante y lo acompaña mientras camina, salta,
+sube, se sienta o duerme.
+
+- Un dedo (o el ratón) gira a su alrededor; el pellizco o la rueda van del cuerpo entero a la cara. El encuadre sale de
+  su propio `size`, y el giro y el acercamiento elegidos se mantienen mientras se mueve: la cámara no gira con él.
+- Parte de frente o de tres cuartos. Cuando se queda quieto dando la espalda (al sentarse, acostarse o hacer algo en el
+  lugar), la cámara rodea despacio hasta verle la cara, si hay un ángulo sin muros ni muebles; a veces se acerca un poco
+  para lograrlo. No lo hace mientras camina, ni si giraste la cámara después de la última orden: tu ángulo manda hasta la
+  siguiente. Con movimiento reducido solo elige el ángulo al entrar.
+- Una barra abajo tiene sus acciones a mano (las mismas de su panel) y **Volver**; el habitante se encuadra en el espacio
+  libre sobre la barra. Mientras dura, tocar la sala no abre nada.
+- La cámara no sale de la sala y rodea o pasa por encima de los muebles que lo taparían. Entre sillas muy juntas o bajo
+  una mesa puede quedar tapado un momento.
+- En el teléfono la imagen es más nítida solo de cerca (hasta 2,5 píxeles por punto) y baja sola si los cuadros se
+  vuelven lentos. En Modo ahorro no sube.
+- **Volver** o Escape devuelven la cámara, sus límites y la nitidez a como estaban. También termina al elegir una vista,
+  Centrar, la vista desde arriba, la impresora o la órbita automática, o si el habitante se quita de la configuración.
+  Con movimiento reducido, entra y sale sin vuelo.
+
 ```yaml
 room:
   places:                     # opcional; adónde se puede mandar a los habitantes (máx. 16)
@@ -1736,8 +1757,9 @@ Mientras algo anima, en SwiftShader (CPU, no representativo de una GPU) la sala 
 
 ## Uso
 
-- Arrastra para girar, pellizca o usa la rueda para acercar; **Centrar** (botón redondo, o Vista › Centrar) vuelve
-  al encuadre inicial.
+- Arrastra para girar, pellizca o usa la rueda para acercar hasta 90 cm hacia lo que está bajo los dedos o el cursor;
+  **Centrar** (botón redondo, o Vista › Centrar) vuelve al encuadre inicial. Para ver a un habitante más de cerca, usa
+  «Ver de cerca» en su panel.
 - Toca una lámpara en 3D para abrir sus controles (con `tap_action: toggle`, el toque la enciende o apaga y
   mantener presionado abre sus controles), o elígela en el menú **Luces**. Los marcadores están ocultos y
   aparecen al acercarse (cada vista de «Vistas» muestra los de su zona); Luces › **Mostrar en la vista** los muestra

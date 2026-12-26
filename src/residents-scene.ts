@@ -11,7 +11,7 @@
  *
  * Several residents keep out of each other's way (resident-company.ts); one on its own just goes.
  */
-import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from "three";
+import { Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from "three";
 import type { PetPoseIn } from "./live-events";
 import type { PickResident } from "./picking";
 import type { ResidentCommand } from "./resident-actions";
@@ -57,6 +57,22 @@ interface Rig {
   gait: number;
   /** orders waiting for the resident to finish what it is doing */
   waiters: (() => void)[];
+  /** the way it looks now (rad, room x/y) */
+  heading: number;
+}
+
+/** Where a resident is, for the camera that looks at it closely (close-up.ts): world coordinates. */
+export interface ResidentFocus {
+  body: [number, number, number];
+  face: [number, number, number];
+  /** the way its face looks (rad, from world +x towards +z): not always the way its body points, curled up or looking round */
+  gaze: number;
+  /** it is not on its way anywhere nor turning round */
+  settled: boolean;
+  /** its longest side (m) */
+  size: number;
+  /** on its way: where its body will be 0.4 and 0.8 s from now */
+  ahead: [number, number, number][];
 }
 
 export type { ResidentCommand };
@@ -65,6 +81,8 @@ export type { ResidentCommand };
 export const residentPickId = (id: string) => `resident:${id}`;
 export const residentOfPick = (pick: string | undefined): string | undefined => (pick?.startsWith("resident:") ? pick.slice(9) : undefined);
 
+/** How far ahead of a resident on its way the camera looks (ms). */
+const AHEAD_MS = [400, 800];
 /** One turn in place takes this long (ms). */
 export const SPIN_TURN_MS = 1100;
 /** How often it looks whether there is room to turn round (ms). */
@@ -86,11 +104,18 @@ const turnedAt = (s: Spin, now: number) => smooth(Math.min(1, Math.max(0, now - 
 /** A resident's longest side (m). */
 const sizeOf = (r: Resident) => r.size ?? GLB_SIZE[r.model];
 
+const HEAD = new Vector3();
+const GAZE = new Vector3();
+/** A face that looks up or down more than this (the level part of the way it looks) tells little: the body does. */
+const LEVEL = 0.35;
+
 export class ResidentsLayer {
   readonly object = new Group();
   private rigs = new Map<string, Rig>();
   private last = 0;
   private motion = true;
+  /** looked at closely: it moves on every frame, not on every other one */
+  private fine = false;
   private timer?: ReturnType<typeof setTimeout>;
   private timerAt = Infinity;
   /** the video mode jumps its clock (back too): the next tick is not held back by the ~30 fps throttle */
@@ -130,7 +155,7 @@ export class ResidentsLayer {
       const radius = Math.max(0.2, sizeOf(r) * 0.55);
       const hit = new Mesh(new SphereGeometry(radius, 12, 8), new MeshBasicMaterial({ visible: false }));
       hit.userData.entity = residentPickId(r.id);
-      const rig: Rig = { r, pet, at, hit, hitZ: radius * 0.75, gait: 0, waiters: [] };
+      const rig: Rig = { r, pet, at, hit, hitZ: radius * 0.75, gait: 0, waiters: [], heading: at.heading };
       this.put(rig, { ...at, state: at.pose, gait: 0 });
       this.object.add(pet.root, hit);
       this.rigs.set(r.id, rig);
@@ -148,6 +173,7 @@ export class ResidentsLayer {
   /** Places the model and its hit sphere. */
   private put(rig: Rig, p: PetPoseIn, t?: number) {
     if (p.walked !== undefined) rig.gait = p.walked;
+    rig.heading = p.heading;
     rig.pet.place(p, t);
     rig.hit.position.set(...this.world(p.x, p.y, rig.hitZ + (p.z ?? 0)));
   }
@@ -155,6 +181,31 @@ export class ResidentsLayer {
   /** What a tap may land on: each resident's hit sphere and its model (see picking.ts). */
   targets(): PickResident[] {
     return [...this.rigs.values()].map((r) => ({ hit: r.hit, body: r.pet.root, reach: sizeOf(r.r) + 0.1 }));
+  }
+
+  /** «Ver de cerca»: on, walks and clips move at the full frame rate. */
+  setFine(on: boolean) {
+    this.fine = on;
+  }
+
+  /** Where its body and its face are at this moment (undefined: no such resident). */
+  focus(id: string): ResidentFocus | undefined {
+    const rig = this.rigs.get(id);
+    if (!rig) return undefined;
+    const size = sizeOf(rig.r);
+    const { x, y, z } = rig.hit.position;
+    const head = rig.pet.head?.(HEAD, GAZE);
+    // a model that cannot tell where its head is: ahead of the body and a little higher
+    const face: ResidentFocus["face"] = head ? [head.x, head.y, head.z] : [x + Math.cos(rig.heading) * size * 0.3, y + size * 0.15, z + Math.sin(rig.heading) * size * 0.3];
+    const w = rig.walk;
+    const ahead = w
+      ? AHEAD_MS.map((ms) => {
+          const p = walkAt(w, Math.min(w.ms, Math.max(0, this.last + ms - w.start)));
+          return this.world(p.x, p.y, rig.hitZ + (p.z ?? 0));
+        })
+      : [];
+    const gaze = head && Math.hypot(GAZE.x, GAZE.z) > LEVEL ? Math.atan2(GAZE.z, GAZE.x) : rig.heading;
+    return { body: [x, y, z], face, gaze, settled: !rig.walk && !rig.spin, size, ahead };
   }
 
   /** Where a resident is (or is walking to), and the clips its own model brings. */
@@ -376,7 +427,7 @@ export class ResidentsLayer {
       this.flush();
       return { draw: posed, keep: busy };
     }
-    if (now - this.last < 33) return { draw: false, keep: true };
+    if (now - this.last < (this.fine ? 1 : 33)) return { draw: false, keep: true };
     this.last = now;
     let keep = false;
     for (const [id, rig] of this.rigs) {

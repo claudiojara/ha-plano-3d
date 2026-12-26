@@ -281,6 +281,8 @@ export interface PetModel3D {
   root: Group;
   /** places it; `t` (ms) only moves the tail while walking or sitting in a Modo vivo event */
   place(p: PetPoseIn, t?: number): void;
+  /** the middle of its head now, in the world, and in `gaze` the way its face looks; a model that cannot tell has none */
+  head?(out: Vector3, gaze?: Vector3): Vector3 | undefined;
   dispose(): void;
 }
 
@@ -330,6 +332,10 @@ export function buildPet(model: PetModel, world: (x: number, y: number, z: numbe
   disposers.push(() => tail.dispose());
   root.traverse((o) => ((o as { raycast?: unknown }).raycast = () => {}));
   const [frontZ, backZ] = [spec.hips[0][2], spec.hips[2][2]];
+  // its head: the parts that are both high and far forward (skull, muzzle, ears, eyes)
+  const [topY, tipZ] = [1, 2].map((i) => Math.max(...spec.body.map((p) => p.pos[i])));
+  const skull = spec.body.filter((p) => p.pos[1] > topY * 0.6 && p.pos[2] > tipZ * 0.45);
+  const headAt = skull.reduce((v, p) => v.add(new Vector3(...p.pos)), new Vector3()).divideScalar(skull.length || 1);
   const place = (p: PetPoseIn, t?: number) => {
     const sleep = p.state === "sleep";
     const sit = p.sitting ?? (p.state === "sit" ? 1 : 0);
@@ -387,7 +393,12 @@ export function buildPet(model: PetModel, world: (x: number, y: number, z: numbe
     tail.group.rotation.y = sleep ? 0.9 : 0;
     tail.group.rotation.z = t === undefined || sleep ? 0 : Math.sin(t / (p.state === "sit" ? 520 : 180)) * (p.state === "sit" ? 0.25 : 0.5);
   };
-  return { root, place, dispose: () => disposers.forEach((d) => d()) };
+  const head = (out: Vector3, gaze?: Vector3) => {
+    body.group.updateWorldMatrix(true, false);
+    gaze?.set(0, 0, 1).transformDirection(body.group.matrixWorld);
+    return out.copy(headAt).applyMatrix4(body.group.matrixWorld);
+  };
+  return { root, place, head, dispose: () => disposers.forEach((d) => d()) };
 }
 
 function pet(model: PetModel, durationMs: number, world: World, path: [number, number][]): LiveEffect {

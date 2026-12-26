@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DAY_NIGHT_KEY, fillFor, isNight, loadDayNight, nextDayNight, resolveDayNight, saveDayNight } from "../src/daylight";
+import { DAY_NIGHT_KEY, FILL_COLORS, fillFor, isNight, loadDayNight, nextDayNight, resolveDayNight, saveDayNight } from "../src/daylight";
 import { resolveConfig } from "../src/layout";
 
 const memStorage = (init: Record<string, string> = {}) => {
@@ -29,18 +29,33 @@ describe("fillFor", () => {
     expect(fillFor(false, 0.4).intensity).toBeLessThan(2.6);
     expect(fillFor(false, 0.4).cool).toBe(0);
   });
-  it("night with real light is dim and neutral, as before, so the lights pop", () => {
-    expect(fillFor(true, 0.8)).toEqual({ intensity: 0.3, cool: 0 });
-    expect(fillFor(true, 4)).toEqual({ intensity: 0.3, cool: 0 });
+  it("night with real light is softer than the day and neutral: everything reads and the lights still pop", () => {
+    expect(fillFor(true, 0.8)).toEqual({ intensity: 1.2, cool: 0 });
+    expect(fillFor(true, 4)).toEqual({ intensity: 1.2, cool: 0 });
   });
   it("the less light at night, the more cool fill: a dark room still reads", () => {
     const off = fillFor(true, 0);
     const dim = fillFor(true, 0.15);
-    expect(off).toEqual({ intensity: 0.85, cool: 1 });
+    expect(off).toEqual({ intensity: 1.6, cool: 1 });
     expect(dim.intensity).toBeLessThan(off.intensity);
-    expect(dim.intensity).toBeGreaterThan(0.3);
+    expect(dim.intensity).toBeGreaterThan(1.2);
     expect(dim.cool).toBeGreaterThan(0);
     expect(off.intensity).toBeLessThan(fillFor(false, 0).intensity);
+  });
+  it("with the same lamps, the floor, the tops and the walls get less of it by night than by day", () => {
+    const lin = (hex: number) => [16, 8, 0].map((s) => ((hex >> s) & 255) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const lum = (hex: number) => lin(hex).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    /** light on something that looks up (`up` 1) or sideways (0.5) */
+    const on = (night: boolean, output: number, up: number) => {
+      const f = fillFor(night, output);
+      const c = FILL_COLORS[night ? "night" : "day"];
+      const mix = (a: number, b: number) => lum(a) + (lum(b) - lum(a)) * f.cool;
+      return f.intensity * (up * mix(c.sky, c.skyDark) + (1 - up) * mix(c.ground, c.groundDark));
+    };
+    for (let o = 0; o <= 2; o += 0.05) for (const up of [1, 0.5]) expect(on(true, o, up), `${o} ${up}`).toBeLessThan(on(false, o, up));
+  });
+  it("the day keeps its colours", () => {
+    expect(FILL_COLORS.day).toMatchObject({ sky: 0xa4a3ad, ground: 0x4a3727 });
   });
 });
 

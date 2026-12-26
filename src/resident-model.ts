@@ -6,7 +6,7 @@
  * fidgets at rest and lies down to sleep with them. A leap onto a sofa is its own clip when it brings one; else the
  * whole model crouches, pitches and gives way on landing (leap.ts). Nothing in it is pickable.
  */
-import { Box3, Group, Vector3, type AnimationClip, type Mesh, type Object3D } from "three";
+import { AnimationMixer, Box3, Group, Matrix4, Vector3, type AnimationClip, type Bone, type Mesh, type Object3D, type SkinnedMesh } from "three";
 import { buildPet, type PetModel3D, type PetPoseIn } from "./live-events";
 import { leapPose, leapRoot } from "./leap";
 import { ClipPlayer, hasResidentClips, type ClipState } from "./resident-clips";
@@ -68,6 +68,58 @@ export function fitModel(min: [number, number, number], max: [number, number, nu
   return { scale, offset: [(-(min[0] + max[0]) / 2) * scale, -min[1] * scale, (-(min[2] + max[2]) / 2) * scale] };
 }
 
+/**
+ * Finds the head of a rigged model: the bone called head (however it is written) and the middle of what it moves. The
+ * function returned puts where that is now, in the world, in `out`, and in `gaze` the way its face looks; undefined
+ * without such a bone. `front`: the way the model looks in the pose it is in now, in its own axes.
+ */
+export function headOf(model: Object3D, front = new Vector3(0, 0, 1)): ((out: Vector3, gaze?: Vector3) => Vector3) | undefined {
+  let found: { mesh: SkinnedMesh; bone: Bone; i: number } | undefined;
+  model.traverse((o) => {
+    const mesh = o as SkinnedMesh;
+    if (!mesh.isSkinnedMesh || found) return;
+    const names = mesh.skeleton.bones.map((b) => b.name);
+    let i = names.findIndex((n) => n.toLowerCase() === "head");
+    if (i < 0) i = names.findIndex((n) => /(^|[^a-z])head([^a-z]|$)|[a-z]Head([^a-z]|$)/.test(n) || /^head/i.test(n));
+    if (i >= 0) found = { mesh, bone: mesh.skeleton.bones[i], i };
+  });
+  if (!found) return undefined;
+  const { mesh, bone, i } = found;
+  const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+  const mid = new Vector3();
+  const v = new Vector3();
+  let n = 0;
+  if (position && skinIndex && skinWeight)
+    for (let k = 0; k < position.count; k++)
+      for (let c = 0; c < 4; c++)
+        if (skinIndex.getComponent(k, c) === i && skinWeight.getComponent(k, c) > 0.5) {
+          mid.add(v.fromBufferAttribute(position, k));
+          n++;
+        }
+  // (no part of the mesh follows it alone: the joint itself)
+  if (n) mid.divideScalar(n).applyMatrix4(mesh.bindMatrix).applyMatrix4(mesh.skeleton.boneInverses[i]);
+  model.updateMatrixWorld(true);
+  const ahead = front.clone().transformDirection(model.matrixWorld).transformDirection(new Matrix4().copy(bone.matrixWorld).invert());
+  return (out, gaze) => {
+    bone.updateWorldMatrix(true, false);
+    gaze?.copy(ahead).transformDirection(bone.matrixWorld);
+    return out.copy(mid).applyMatrix4(bone.matrixWorld);
+  };
+}
+
+/** What `ask` says of a model standing as its `idle` clip starts (its bones may have been saved in another pose); the model is left as it was. */
+export function standing<T>(model: Object3D, clips: readonly AnimationClip[], ask: () => T): T {
+  const idle = clips.find((c) => c.name === "idle");
+  if (!idle) return ask();
+  const mixer = new AnimationMixer(model);
+  mixer.clipAction(idle).play();
+  mixer.update(0);
+  const said = ask();
+  mixer.stopAllAction();
+  mixer.uncacheRoot(model);
+  return said;
+}
+
 /** `onReady` is called when the own model replaces the stand-in (the scene draws a frame). */
 export function buildResidentPet(r: Resident, world: World, onReady: () => void): ResidentModel3D {
   if (!r.glb) return buildPet(r.model, world, r.color);
@@ -82,6 +134,7 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
   let player: ClipPlayer | undefined;
   let sitting = false;
   let clipNames: string[] = [];
+  let head: ReturnType<typeof headOf>;
   const stateOf = (p: PetPoseIn): ClipState => (p.state === "walk" ? "walk" : p.state === "sleep" ? "sleep" : "rest");
 
   const place = (p: PetPoseIn, t?: number) => {
@@ -131,6 +184,8 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
           if ((mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh) mesh.frustumCulled = false;
         }
       });
+      // (standing, it looks to where `turn` says)
+      head = standing(copy, loaded.animations, () => headOf(copy, new Vector3(-Math.sin(turn), 0, Math.cos(turn))));
       if (animated) {
         player = new ClipPlayer(copy, loaded.animations);
         player.setSitting(sitting);
@@ -155,6 +210,7 @@ export function buildResidentPet(r: Resident, world: World, onReady: () => void)
   return {
     root,
     place,
+    head: (out, gaze) => (own ? head?.(out, gaze) : fallback?.head?.(out, gaze)),
     tick: (now, motion) => player?.tick(now, motion) ?? false,
     get busy() {
       return player?.busy ?? false;

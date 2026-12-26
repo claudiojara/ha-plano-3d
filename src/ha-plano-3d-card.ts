@@ -9,6 +9,7 @@ import { live } from "lit/directives/live.js";
 import { controlsFor } from "./capabilities";
 import { frameColor, haloDisplay, stripDark, XMAS_COLORS, XMAS_STRIP_EFFECT } from "./xmas-halos";
 import { LIVE_FADE_MS, liveColors, liveSampleFor, type LiveSample } from "./live-color";
+import { closeBlocked } from "./close-up";
 import { displayColor, hsToRgb, kelvinToRgb, rgbCss, rgbToHs, type DisplayColor } from "./color";
 import { debounce, type Debounced } from "./debounce";
 import { resolveConfig, type ResolvedConfig } from "./layout";
@@ -147,6 +148,8 @@ let videoMode = false;
 /** «Title · Artist» of the song playing. */
 const trackText = (n: NowPlaying) => (n.artist ? `${n.title} · ${n.artist}` : n.title);
 
+/** a click this soon (ms) after a tap in the room is that same tap */
+const GHOST_CLICK_MS = 350;
 const reducedMotion = () => videoMode || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 interface Sheet {
@@ -236,6 +239,7 @@ export class HaSalon3dCard extends LitElement {
   static properties = {
     _config: { state: true },
     _selected: { state: true },
+    _close: { state: true },
     _multi: { state: true },
     _tick: { state: true },
     _error: { state: true },
@@ -291,6 +295,8 @@ export class HaSalon3dCard extends LitElement {
 
   declare _config?: ResolvedConfig;
   declare _selected?: string;
+  /** «Ver de cerca»: the resident the camera is beside */
+  declare _close?: string;
   /** a multiple selection of lamps (group.ts): set while selecting, the group panel's id is "group" */
   declare _multi?: string[];
   declare _tick: number;
@@ -516,6 +522,7 @@ export class HaSalon3dCard extends LitElement {
     if (sel?.includes(".") && !this._config.lights.some((l) => l.entity === sel) && !this.deviceOf(sel)) this._selected = undefined;
     const resident = residentOfPick(sel);
     if (resident && !this._config.residents.some((r) => r.id === resident)) this._selected = undefined;
+    if (this._close && !this._config.residents.some((r) => r.id === this._close)) this.leaveClose();
     // with the Vista menu hidden nobody can change the view options: the YAML defaults apply, not this browser's
     const viewStore = this._config.menu.view ? browserStorage() : null;
     this._ambience = loadAmbience(this._config.ambience, browserStorage());
@@ -1250,6 +1257,7 @@ export class HaSalon3dCard extends LitElement {
 
   /** Frees the 3D scene and what hangs on it (print job, TV, camera feed, WLED streams, observers). */
   private dropScene() {
+    this._close = undefined;
     this._print = undefined;
     this._tv = undefined;
     this.syncCamera();
@@ -1274,6 +1282,7 @@ export class HaSalon3dCard extends LitElement {
     this.syncPanelClock();
     this.stopResidents();
     this.dropUndo();
+    this._close = undefined; // its camera goes with the scene
     this._print = undefined; // the scene's dispose frees the print job (and the TV)
     this._tv = undefined;
     this.syncCamera();
@@ -1371,6 +1380,7 @@ export class HaSalon3dCard extends LitElement {
   }
 
   protected updated(changed: PropertyValues) {
+    if (this._close && this.closeTaken()) this.leaveClose(true);
     if (changed.has("layout") || changed.has("preview") || changed.has("_config") || changed.has("_fit")) this.queueFit();
     if (changed.has("_selected") || changed.has("_multi")) {
       this.placeMarkers(this.lastMarkers);
@@ -1659,7 +1669,9 @@ export class HaSalon3dCard extends LitElement {
     if (this._compact) ins.bottom = this.renderRoot.querySelector<HTMLElement>(".toolbar.bottom")?.offsetHeight ?? 0;
     // a popover next to its object floats over the room: no reframing for it (the object would move under it)
     const over = this.renderRoot.querySelector<HTMLElement>(".menu, .panel:not(.anchored), .sheet.bottom, .sheet.aside");
-    if (over) {
+    const bar = this.renderRoot.querySelector<HTMLElement>(".closebar");
+    if (bar) ins.bottom = Math.max(0, sr.bottom - bar.getBoundingClientRect().top);
+    else if (over) {
       const r = over.getBoundingClientRect();
       if ((r.top - sr.top) * sr.width >= (r.left - sr.left) * sr.height) ins.bottom = Math.max(ins.bottom, sr.bottom - r.top);
       else ins.right = Math.max(0, sr.right - r.left);
@@ -1682,6 +1694,19 @@ export class HaSalon3dCard extends LitElement {
   private syncPanelEdge = () => {
     const p = this.renderRoot.querySelector<HTMLElement>(".panel");
     if (p) p.classList.toggle("more", p.scrollHeight - p.scrollTop - p.clientHeight > 4);
+  };
+  /**
+   * A tap in the room opens a panel while the finger is still being lifted: the click that follows it lands on
+   * whatever the panel has put there (Safari). It was not meant for it.
+   */
+  private roomTapAt = -Infinity;
+  private onStageClick = {
+    handleEvent: (e: MouseEvent) => {
+      if (performance.now() - this.roomTapAt > GHOST_CLICK_MS || e.detail === 0 || (e.target as Element | null)?.localName === "canvas") return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    },
+    capture: true,
   };
   private onStageScroll = { handleEvent: () => (this.syncMoreEdge(), this.syncPanelEdge()), capture: true };
 
@@ -1728,7 +1753,10 @@ export class HaSalon3dCard extends LitElement {
       const scene = new SalonScene(host, this._config.room, { preserveDrawingBuffer: videoMode });
       this.scene = scene;
       if (videoMode) scene.setClock(() => this.videoClock);
-      scene.onPick = (entity, long, multi) => this.onFixtureTap(entity, long, multi);
+      scene.onPick = (entity, long, multi) => {
+        this.roomTapAt = performance.now();
+        this.onFixtureTap(entity, long, multi);
+      };
       scene.dragTarget = (entity) => this.canDragBrightness(entity);
       scene.onDragBrightness = (entity, phase, dy) => this.onDragBrightness(entity, phase, dy);
       scene.onTap = (x, y) => this.placeAt(x, y);
@@ -1738,6 +1766,7 @@ export class HaSalon3dCard extends LitElement {
       scene.onTvColor = (rgb) => this.followTv(rgb);
       scene.onAwayChange = (away) => (this._away = away);
       scene.onUserInteract = () => this.markInteracted();
+      scene.onCloseEnd = () => this.closeEnded();
       scene.setZonesShown(this._zonesShown);
       this.fill = undefined;
       this.sunSig = ""; // a new scene: draw the sunlight and the window daylight again
@@ -2431,7 +2460,7 @@ export class HaSalon3dCard extends LitElement {
     return html`
       <ha-card lang=${this.uiLang}>
         ${this._config.title ? html`<h1 class="title">${this._config.title}</h1>` : nothing}
-        <div class="stage ${this._night ? "night" : ""} ${this._ahorro ? "saving" : ""} ${this._sim ? "sim" : ""} ${this._compact ? "compact" : ""} ${this.hasBar() ? "" : "nobar"} ${this._config.quickActions ? "hasquick" : ""} ${this.quickNow() ? "hasnow" : ""}" style=${stageStyle(this._config.height, this._fit)} @scroll=${this.onStageScroll}>
+        <div class="stage ${this._night ? "night" : ""} ${this._ahorro ? "saving" : ""} ${this._sim ? "sim" : ""} ${this._compact ? "compact" : ""} ${this.hasBar() ? "" : "nobar"} ${this._config.quickActions ? "hasquick" : ""} ${this.quickNow() ? "hasnow" : ""} ${this._close ? "closeup" : ""}" @gesturestart=${this.noPageZoom} @click=${this.onStageClick} style=${stageStyle(this._config.height, this._fit)} @scroll=${this.onStageScroll}>
           <div class="gl"></div>
           ${this._ambience.vignette ? html`<div class="vignette" aria-hidden="true"></div>` : nothing}
           <div class="markers" role="group" aria-label=${this.t("card.lights_group")}>
@@ -2494,14 +2523,14 @@ export class HaSalon3dCard extends LitElement {
             : this._print
               ? this.renderPrintBar()
               : this.renderHint()}
-          ${this.renderRecenter()} ${this.renderCompass()}
+          ${this.renderRecenter()} ${this.renderCompass()} ${this.renderCloseBar()}
           ${this._selected ? this.renderPanel(this._selected) : nothing}
           <div class="ppoint" aria-hidden="true" hidden></div>
           <div class="dragbri" aria-hidden="true" hidden><span class="dbar"><span class="dfill"></span></span><output></output></div>
           ${this.renderSheet()} ${this.renderSimon()} ${this.renderUndo()}
           ${this.residentsShown
             ? html`<p class="sr">${this.residentsText()}</p>
-                ${this._config!.residents.map((r) => html`<button class="sr" @click=${() => this.select(residentPickId(r.id))}>${this.t("resident.open", { name: this.residentName(r.id) })}</button>`)}`
+                ${this._config!.residents.map((r) => html`<button class="sr" data-resident=${r.id} @click=${() => this.select(residentPickId(r.id))}>${this.t("resident.open", { name: this.residentName(r.id) })}</button>`)}`
             : nothing}
           ${this._placing
             ? html`<p class="placing" role="status">
@@ -3521,7 +3550,7 @@ export class HaSalon3dCard extends LitElement {
   }
 
   /**
-   * Night follows the choice (auto: sun.sun). The fill light dims at night so the real lights pop, and rises
+   * Night follows the choice (auto: sun.sun). The fill light is softer at night so the real lights pop, and rises
    * with a cool tint the less light the room gives (brightness-weighted), so a dark room still reads.
    */
   private applyDayNight() {
@@ -3540,10 +3569,10 @@ export class HaSalon3dCard extends LitElement {
     }
     // steps of 0.05: a slider drag does not touch the scene on every value
     const fill = fillFor(night, Math.round(output * 20) / 20);
-    const key = `${fill.intensity}|${fill.cool}`;
+    const key = `${night}|${fill.intensity}|${fill.cool}`;
     if (this.scene && key !== this.fill) {
       this.fill = key;
-      this.scene.setFill(fill.intensity, fill.cool);
+      this.scene.setFill(fill.intensity, fill.cool, night);
     }
   }
 
@@ -4393,6 +4422,7 @@ export class HaSalon3dCard extends LitElement {
     const index = cfg?.residents.findIndex((r) => r.id === id) ?? -1;
     if (!cfg || index < 0 || !this.scene || !steps.length) return;
     this.markInteracted();
+    this.scene.closeOrder(id);
     const c = this.residentCtl(id);
     clearTimeout(c.timer);
     c.until = undefined;
@@ -4494,6 +4524,9 @@ export class HaSalon3dCard extends LitElement {
     return html`
       <section class="panel resident" role="dialog" aria-modal="false" aria-labelledby="panel-title" tabindex="-1" @keydown=${this.onPanelKey}>
         ${this.header({ icon: r.model === "cat" ? "mdi:cat" : "mdi:dog", color: r.color ? rgbCss(r.color) : "#e8c27a", name, state })}
+        ${this.closeTaken()
+          ? nothing
+          : html`<div class="mgrid rclose">${this.tile({ icon: "mdi:eye-plus-outline", name: this.t("close.open"), cls: "visual", onClick: () => this.lookClosely(id) })}</div>`}
         <div class="msec" role="group" aria-labelledby="sec-rgo">
           <p class="mh" id="sec-rgo">${this.t("resident.go")}</p>
           <div class="mgrid">${this.residentPlaces().map((p) => tile(placeIcon(p), this.placeName(p), { go: p.id }))}</div>
@@ -4565,6 +4598,74 @@ export class HaSalon3dCard extends LitElement {
           : nothing}
       </section>
     `;
+  }
+
+  // ---------- «Ver de cerca» (close-up.ts; the camera is the scene's) ----------
+
+  /** Something else needs the camera or the taps now. */
+  private closeTaken(): boolean {
+    return closeBlocked({ replay: !!this._replay, sheet: !!this._sheet, simon: !!this._simon, placing: !!this._placing, editing: !!this.preview && this.layout === "panel", video: videoMode });
+  }
+
+  /** The camera goes to this resident and stays beside it; its panel gives way to a small bar with its actions. */
+  private lookClosely(id: string) {
+    this.userActed();
+    if (this.closeTaken() || !this.scene) return;
+    this._menu = undefined;
+    if (this._orbit) this.setOrbit(false);
+    if (!this.scene.lookClosely(id, reducedMotion())) return;
+    this.returnFocus = undefined;
+    this._selected = undefined;
+    this._close = id;
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(".cback")?.focus({ preventScroll: true }));
+  }
+
+  /** «Volver», Escape, or something that needs the camera (`now`: without the flight back). */
+  private leaveClose(now = false) {
+    if (!this._close) return;
+    if (this.scene) this.scene.leaveClose(now || reducedMotion());
+    else this._close = undefined;
+  }
+
+  /** The scene left the resident, whoever asked for it. */
+  private closeEnded() {
+    const id = this._close;
+    if (!id) return;
+    const inBar = !!(this.renderRoot as ShadowRoot).activeElement?.closest(".closebar");
+    this._close = undefined;
+    // the keyboard goes back to where the resident is opened from
+    if (inBar) void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(`.sr[data-resident="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+  }
+
+  /** Safari zooms the page when one of two fingers is on the bar and the other on the room. */
+  private noPageZoom = (e: Event) => {
+    if (this._close) e.preventDefault();
+  };
+
+  /** Beside a resident: «Volver» and what it can do, in a row that scrolls sideways when it does not fit. */
+  private renderCloseBar() {
+    const id = this._close;
+    const cfg = this._config;
+    if (!id || !cfg) return nothing;
+    const name = this.residentName(id);
+    const run = this.residentCtl(id).runner;
+    const now = run.running && run.current !== undefined ? run.steps![run.current] : undefined;
+    const acts = actsFor(this.scene?.residentInfo(id)?.clips ?? [], !!cfg.room.climbs?.length);
+    const program = run.running && (run.steps?.length ?? 0) > 1;
+    const item = (icon: string, label: string, on: boolean, onClick: () => void) =>
+      html`<button class="ca ${on ? "on" : ""}" aria-label=${on ? `${label}. ${this.t("card.running")}` : nothing} @click=${onClick}>
+        <ha-icon class="cicon" .icon=${icon} aria-hidden="true"></ha-icon><span class="cname">${label}</span>
+      </button>`;
+    return html`<div class="closebar" role="group" aria-label=${this.t("close.bar", { name })}>
+      <button class="ca cback" aria-label=${this.t("close.back_label")} title=${this.t("close.back_label")} @click=${() => this.leaveClose()}>
+        <ha-icon class="cicon" .icon=${"mdi:arrow-left"} aria-hidden="true"></ha-icon><span class="cname">${this.t("close.back")}</span>
+      </button>
+      <div class="cacts" role="group" aria-label=${this.t("resident.acts")}>
+        ${program ? item("mdi:stop", this.t("resident.stop"), false, () => this.stopResident(id)) : nothing}
+        ${acts.map((a) => item(a.icon, this.t(`resident.act_${a.id}`), !!now && "act" in now && now.act === a.id, () => void this.runResident(id, [{ act: a.id }], false)))}
+      </div>
+      <p class="sr" role="status">${this.t("close.now", { name })}</p>
+    </div>`;
   }
 
   /** «Nube duerme · Rocco mira la TV», for screen readers (the 3D shows it). */
@@ -5055,6 +5156,7 @@ export class HaSalon3dCard extends LitElement {
   /** Escape closes the sheet even when focus left it (e.g. the Start button became disabled). */
   private onDocKey = (e: KeyboardEvent) => {
     if (e.key === "Escape" && this._placing) return this.cancelPlacing();
+    if (e.key === "Escape" && this._close) return this.leaveClose();
     // Simon: keys 1–n and Escape work wherever the focus is (not while typing in a field)
     if (this._simon && !e.composedPath().some((n) => n instanceof HTMLElement && (n.tagName === "INPUT" || n.tagName === "TEXTAREA"))) {
       if (e.composedPath().includes(this.renderRoot.querySelector(".simon") as EventTarget)) return; // its own handler
@@ -6691,6 +6793,109 @@ export class HaSalon3dCard extends LitElement {
       background: rgba(20, 22, 28, 0.86);
       color: #f1efea;
       cursor: pointer;
+    }
+    /* «Ver de cerca»: only the room, the resident and its bar */
+    .stage.closeup > *:not(.gl):not(.vignette):not(.closebar):not(.simbadge):not(.error):not(.notice):not(.sr) {
+      display: none !important;
+    }
+    .closebar {
+      position: absolute;
+      left: 50%;
+      bottom: 10px;
+      transform: translateX(-50%);
+      z-index: 7;
+      box-sizing: border-box;
+      max-width: calc(100% - 20px);
+      display: flex;
+      align-items: stretch;
+      gap: 2px;
+      padding: 4px;
+      border-radius: 20px;
+      border: 1px solid var(--s3d-line);
+      background: rgba(14, 16, 22, 0.9);
+      /* a finger on the bar scrolls it; it never zooms the page */
+      touch-action: pan-x;
+    }
+    .stage.compact .closebar {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      transform: none;
+      max-width: none;
+      padding: 4px 0 calc(4px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
+      border-radius: 0;
+      border-width: 1px 0 0;
+    }
+    .cacts {
+      display: flex;
+      gap: 2px;
+      min-width: 0;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+      touch-action: pan-x;
+      padding-right: 14px;
+      /* more of them at the right */
+      -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+      mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+    }
+    .cacts::-webkit-scrollbar {
+      display: none;
+    }
+    .ca {
+      flex: none;
+      width: 70px;
+      min-height: 56px;
+      padding: 6px 3px 5px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      border: 0;
+      border-radius: 14px;
+      background: transparent;
+      color: #f1efea;
+      font: 500 11px/1.15 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      text-align: center;
+      cursor: pointer;
+      touch-action: pan-x;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .ca:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .ca:active {
+      background: rgba(255, 255, 255, 0.16);
+    }
+    .ca.on {
+      color: var(--s3d-accent);
+    }
+    .ca:focus-visible {
+      outline: 2px solid var(--s3d-accent);
+      outline-offset: -2px;
+    }
+    .cback {
+      width: 62px;
+      background: rgba(255, 255, 255, 0.1);
+      font-weight: 600;
+    }
+    .cicon {
+      --mdc-icon-size: 22px;
+      width: 22px;
+      height: 22px;
+      flex: none;
+    }
+    .cname {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      overflow-wrap: break-word;
+      hyphens: auto;
+    }
+    .mgrid.rclose {
+      grid-template-columns: 1fr;
+      margin: 2px 0 4px;
     }
     .compass {
       position: absolute;
